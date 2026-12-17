@@ -17,17 +17,11 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 # ==========================================
 
-def is_market_open():
-    ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
-    mins = ist_now.hour * 60 + ist_now.minute
-    # સોમ-શુક્ર, સવારે 9:15 (555) થી 3:35 (935) IST
-    if ist_now.weekday() >= 5 or mins < 555 or mins > 935:
-        print("⏸️ Market closed. Skipping update.")
-        return False
-    return True
-
 def get_gspread_client():
-    scope = ["https://google.com", "https://googleapis.com"]
+    scope = [
+        "https://google.com",
+        "https://googleapis.com"
+    ]
     creds_json = os.environ.get("GCP_CREDENTIALS")
     creds_dict = json.loads(creds_json)
     creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
@@ -64,9 +58,6 @@ def fetch_market_quotes(instrument_keys, access_token):
     return all_quotes
 
 def main():
-    if not is_market_open():
-        return
-
     client = get_gspread_client()
     
     # જૂની શીટમાંથી Access Token વાંચો
@@ -97,11 +88,11 @@ def main():
         low_p = ohlc.get("low", 0)
         vol = q.get("volume", 0)
 
-        if prev_close == 0 or high_p == low_p:
+        if prev_close == 0:
             continue
 
         chg_pct = round(((ltp - prev_close) / prev_close) * 100, 2)
-        recovery_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2)
+        recovery_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
         
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
@@ -123,4 +114,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
