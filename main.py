@@ -6,7 +6,6 @@ import requests
 import pandas as pd
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
-import datetime as dt
 
 # ================= CONFIG =================
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
@@ -23,7 +22,8 @@ def get_gspread_client():
         "https://googleapis.com"
     ]
     creds_json = os.environ.get("GCP_CREDENTIALS")
-    creds_dict = json.loads(creds_json)
+    # strict=False ઉમેરવાથી Invalid control character એરર નહીં આવે
+    creds_dict = json.loads(creds_json, strict=False)
     creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
     return gspread.authorize(creds)
 
