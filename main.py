@@ -16,17 +16,25 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
-# અત્યારે ટેસ્ટ કરવા True રાખ્યું છે. સવારે 9:15 પછી False કરી દેજો જેથી માત્ર માર્કેટ ટાઈમમાં જ ચાલે.
+# સવારે 9:15 પછી False કરી દેજો જેથી માત્ર માર્કેટ ટાઈમમાં જ અપડેટ થાય
 TEST_MODE = True 
 
+# NSE ના તમામ મુખ્ય Sector Indices (Row 1-2 માટે)
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
     ("Nifty Bank", "NSE_INDEX|Nifty Bank"),
+    ("Nifty IT", "NSE_INDEX|Nifty IT"),
+    ("Nifty Auto", "NSE_INDEX|Nifty Auto"),
+    ("Nifty Metal", "NSE_INDEX|Nifty Metal"),
     ("Nifty PSE", "NSE_INDEX|Nifty PSE"),
     ("Nifty FMCG", "NSE_INDEX|Nifty FMCG"),
     ("Nifty Pharma", "NSE_INDEX|Nifty Pharma"),
     ("Nifty Energy", "NSE_INDEX|Nifty Energy"),
-    ("Nifty Media", "NSE_INDEX|Nifty Media")
+    ("Nifty Media", "NSE_INDEX|Nifty Media"),
+    ("Nifty Realty", "NSE_INDEX|Nifty Realty"),
+    ("Nifty Infra", "NSE_INDEX|Nifty Infra"),
+    ("Nifty PSU Bank", "NSE_INDEX|Nifty PSU Bank"),
+    ("Nifty Fin Service", "NSE_INDEX|Nifty Fin Service")
 ]
 # ==========================================
 
@@ -61,7 +69,8 @@ def get_nse_instruments():
     eq_df = eq_df[~eq_df['name'].str.contains('ETF|FUND|INDEX', case=False, na=False)]
     
     fno_symbols = set(df[df['segment'] == 'NSE_FO']['underlying_symbol'].dropna().unique())
-    eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "CASH")
+    # માત્ર FNO સ્ટોક્સમાં જ "FNO" લખાશે, બાકીના બધા Blank ("") રહેશે
+    eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "")
     
     return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000)
 
@@ -133,12 +142,10 @@ def main():
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
 
-    # 3. Row 1-2 (Sector Indices) અને Row 6 (NIFTY_50) તૈયાર કરો
+    # 3. Row 1-2 (તમામ Sector Indices) તૈયાર કરો
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
-    nifty_live_text = ""
-    nifty_chg_text = ""
 
     for name, key in TOP_INDICES:
         q_idx = all_quotes.get(key.replace("|", ":")) or {}
@@ -150,11 +157,8 @@ def main():
         
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
-        if name == "NIFTY":
-            nifty_live_text = ltp_i
-            nifty_chg_text = f"{diff_i} ({chg_i}%)"
 
-    # 4. Row 7 ના તમારા નવા 15 હેડર્સ
+    # 4. Row 7 ના તમારા 15 હેડર્સ
     headers_row7 = [[
         "FNO", "Symbol", "Price", "Open", "High", "Low", 
         "Change in Rs", "Change %", "Volume", "Volume X", 
@@ -200,14 +204,14 @@ def main():
         super_strong = "🔥 STRONG" if is_strong else "-"
 
         stock_rows.append([
-            fno_type,               # A: FNO
+            fno_type,               # A: FNO (અથવા ખાલી)
             sym,                    # B: Symbol
             ltp,                    # C: Price
             open_p,                 # D: Open
             high_p,                 # E: High
             low_p,                  # F: Low
             chg_rs,                 # G: Change in Rs
-            chg_pct,                # H: Change % (નંબર તરીકે રાખ્યું છે જેથી Sorting & Color સરળ રહે)
+            chg_pct,                # H: Change %
             vol,                    # I: Volume
             vol_x,                  # J: Volume X
             day_rec_pct,            # K: Day Recovery %
@@ -217,25 +221,22 @@ def main():
             super_strong            # O: SUPER STRONG
         ])
 
-    # Change % (Index 7) મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
+    # Change % મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
     stock_rows.sort(key=lambda x: x[7], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     
-    # Row 1-2 અપડેટ કરો
-    target_ws.update(range_name="A1:H2", values=[row1_titles, row2_values])
-    
-    # Row 6 માં NIFTY_50 અપડેટ કરો
-    target_ws.update(range_name="C6:F6", values=[["NIFTY_50", nifty_live_text, nifty_chg_text, ist_time]])
+    # Row 1-2 (15 કોલમ: A1 થી O2) અપડેટ કરો
+    target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
 
-    # Row 7 માં નવા હેડર લખો
+    # Row 7 માં હેડર લખો
     target_ws.update(range_name="A7:O7", values=headers_row7)
 
-    # A8:P3050 ક્લિયર કરીને A8 થી નવા 15 કોલમ અપડેટ કરો
-    target_ws.batch_clear(["A8:P3050"])
+    # A8:O3050 ક્લિયર કરીને A8 થી નવો ડેટા અપડેટ કરો
+    target_ws.batch_clear(["A8:O3050"])
     target_ws.update(range_name="A8", values=stock_rows)
     
-    print(f"✅ Updated {len(stock_rows)} stocks with new headers!")
+    print(f"✅ Updated {len(stock_rows)} stocks & 14 Sector Indices!")
 
 if __name__ == "__main__":
     main()
