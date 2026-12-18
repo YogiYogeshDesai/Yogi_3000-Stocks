@@ -17,12 +17,14 @@ DASHBOARD_TAB = "Dashboard"
 # ==========================================
 
 def get_gspread_client():
+    # Google Sheets અને Drive ના સાચા અને પૂરા Scope URLs
     scope = [
         "https://google.com",
+        "https://googleapis.com",
+        "https://googleapis.com",
         "https://googleapis.com"
     ]
     creds_json = os.environ.get("GCP_CREDENTIALS")
-    # strict=False ઉમેરવાથી Invalid control character એરર નહીં આવે
     creds_dict = json.loads(creds_json, strict=False)
     creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
     return gspread.authorize(creds)
