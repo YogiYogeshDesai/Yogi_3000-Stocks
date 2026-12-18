@@ -16,10 +16,9 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
-# ટેસ્ટ થઈ જાય એટલે False કરી દેજો જેથી માત્ર 9:15 થી 3:35 IST વચ્ચે જ અપડેટ થાય
+# અત્યારે ટેસ્ટ કરવા True રાખ્યું છે. સવારે 9:15 પછી False કરી દેજો જેથી માત્ર માર્કેટ ટાઈમમાં જ ચાલે.
 TEST_MODE = True 
 
-# Row 1-2 માટેના Sector Indices (ઈમેજ મુજબ B1 થી H1)
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
     ("Nifty Bank", "NSE_INDEX|Nifty Bank"),
@@ -86,37 +85,31 @@ def fetch_market_quotes(instrument_keys, access_token):
     return all_quotes
 
 def sync_master_tab(spreadsheet, symbols):
-    """Master_Data ટેબમાં GOOGLEFINANCE દ્વારા 52W Low, Avg Vol, Market Cap અને 52W High મેળવે છે"""
     try:
         master_ws = spreadsheet.worksheet(MASTER_TAB)
     except gspread.exceptions.WorksheetNotFound:
-        master_ws = spreadsheet.add_worksheet(title=MASTER_TAB, rows="3100", cols="6")
+        master_ws = spreadsheet.add_worksheet(title=MASTER_TAB, rows="3100", cols="4")
     
     existing_data = master_ws.get_all_values()
     if len(existing_data) < len(symbols):
-        master_rows = [["Symbol", "52W_Low", "Avg_Vol_20D", "Market_Cap_Cr", "52W_High", "Sector"]]
+        master_rows = [["Symbol", "52W_Low", "Avg_Vol_20D"]]
         for idx, sym in enumerate(symbols, start=2):
             f_low = f'=IFERROR(GOOGLEFINANCE("NSE:"&A{idx}, "low52"), 0)'
             f_vol = f'=IFERROR(GOOGLEFINANCE("NSE:"&A{idx}, "volumeavg"), 0)'
-            f_mcap = f'=IFERROR(ROUND(GOOGLEFINANCE("NSE:"&A{idx}, "marketcap")/10000000, 0), 0)'
-            f_high = f'=IFERROR(GOOGLEFINANCE("NSE:"&A{idx}, "high52"), 0)'
-            master_rows.append([sym, f_low, f_vol, f_mcap, f_high, "NSE"])
+            master_rows.append([sym, f_low, f_vol])
         master_ws.clear()
         master_ws.update(range_name="A1", values=master_rows, value_input_option="USER_ENTERED")
         return {}
     
     master_map = {}
     for row in existing_data[1:]:
-        if len(row) >= 6:
+        if len(row) >= 3:
             try:
                 low52 = float(row[1]) if row[1] not in ("", "#N/A", "Loading...") else 0.0
                 avg_vol = float(row[2]) if row[2] not in ("", "#N/A", "Loading...") else 0.0
-                mcap = float(row[3]) if row[3] not in ("", "#N/A", "Loading...") else 0.0
-                high52 = float(row[4]) if row[4] not in ("", "#N/A", "Loading...") else 0.0
-                sec = row[5] if row[5] else "NSE"
-                master_map[row[0]] = (low52, avg_vol, mcap, high52, sec)
+                master_map[row[0]] = (low52, avg_vol)
             except ValueError:
-                master_map[row[0]] = (0.0, 0.0, 0.0, 0.0, "NSE")
+                master_map[row[0]] = (0.0, 0.0)
     return master_map
 
 def main():
@@ -140,7 +133,7 @@ def main():
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
 
-    # 3. Row 1-2 (Sector Indices) અને Row 6 (NIFTY_50 લાઈવ) અપડેટ કરો
+    # 3. Row 1-2 (Sector Indices) અને Row 6 (NIFTY_50) તૈયાર કરો
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
@@ -161,7 +154,15 @@ def main():
             nifty_live_text = ltp_i
             nifty_chg_text = f"{diff_i} ({chg_i}%)"
 
-    # 4. Row 8 થી નીચેનો મુખ્ય સ્ટોક ડેટા (A થી P કોલમ - 16 કોલમ)
+    # 4. Row 7 ના તમારા નવા 15 હેડર્સ
+    headers_row7 = [[
+        "FNO", "Symbol", "Price", "Open", "High", "Low", 
+        "Change in Rs", "Change %", "Volume", "Volume X", 
+        "Day Recovery %", "52W Low", "52W Low Rec %", 
+        "OPEN=LOW/HIGH", "SUPER STRONG"
+    ]]
+
+    # 5. Row 8 થી નીચેનો ડેટા (15 કોલમ - A થી O)
     stock_rows = []
     for _, row in stocks_df.iterrows():
         sym = row['trading_symbol']
@@ -181,65 +182,60 @@ def main():
         if prev_close == 0:
             continue
 
-        chg_pct = round(((ltp - prev_close) / prev_close) * 100, 2)
-        recovery_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
-        traded_val_cr = round((ltp * vol) / 10000000, 0)  # કરોડમાં ટ્રેડેડ વેલ્યુ
+        chg_rs = round(ltp - prev_close, 2)
+        chg_pct = round((chg_rs / prev_close) * 100, 2)
+        day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
 
-        low_52w, avg_vol_20d, mcap_cr, high_52w, sector_name = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "NSE"))
-        rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
+        low_52w, avg_vol_20d = master_map.get(sym, (0.0, 0.0))
         vol_x = round(vol / avg_vol_20d, 1) if avg_vol_20d > 0 else 0
+        rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
 
-        # OPEN=HIGH/LOW લોજિક
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
         elif high_p > 0 and abs(open_p - high_p) / high_p <= 0.001:
             open_status = "OPEN = HIGH"
 
-        # SUPER STRONG લોજિક
-        is_strong = (chg_pct >= 3.0 and recovery_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
-        super_strong = "SUPER STRONG" if is_strong else "Watch"
-
-        # WEEKLY BREAKOUT (52W High બ્રેકઆઉટ નજીક અથવા પાર)
-        wk_breakout = "🚀 52W BREAKOUT" if (high_52w > 0 and ltp >= high_52w * 0.99) else "-"
+        is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
+        super_strong = "🔥 STRONG" if is_strong else "-"
 
         stock_rows.append([
-            fno_type,               # A: FNO / CASH
-            f"{rec_52w_pct}%",      # B: 52WLOW TO RECOVER
-            sector_name,            # C: Sector
-            sym,                    # D: Stock
-            ltp,                    # E: Price
-            open_p,                 # F: Open
-            high_p,                 # G: High
-            low_p,                  # H: Low
-            f"{chg_pct}%",          # I: Change %
-            recovery_pct,           # J: Recovery %
-            vol_x,                  # K: Volume (X)
-            traded_val_cr,          # L: Treaded Value(CR.)
-            open_status,            # M: OPEN=HIGH/LOW
-            mcap_cr,                # N: Market Cap
-            super_strong,           # O: SUPER STRONG
-            wk_breakout,            # P: WEEKLY BREAKOUT
-            chg_pct                 # Sorting માટે (શીટમાં નહીં લખાય)
+            fno_type,               # A: FNO
+            sym,                    # B: Symbol
+            ltp,                    # C: Price
+            open_p,                 # D: Open
+            high_p,                 # E: High
+            low_p,                  # F: Low
+            chg_rs,                 # G: Change in Rs
+            chg_pct,                # H: Change % (નંબર તરીકે રાખ્યું છે જેથી Sorting & Color સરળ રહે)
+            vol,                    # I: Volume
+            vol_x,                  # J: Volume X
+            day_rec_pct,            # K: Day Recovery %
+            low_52w,                # L: 52W Low
+            rec_52w_pct,            # M: 52W Low Rec %
+            open_status,            # N: OPEN=LOW/HIGH
+            super_strong            # O: SUPER STRONG
         ])
 
-    # Change % મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો અને છેલ્લો હેલ્પર કોલમ કાઢી નાખો
-    stock_rows.sort(key=lambda x: x[16], reverse=True)
-    clean_stock_rows = [r[:16] for r in stock_rows]
+    # Change % (Index 7) મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
+    stock_rows.sort(key=lambda x: x[7], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     
-    # 1. Row 1-2 (Sector Indices) અપડેટ કરો
+    # Row 1-2 અપડેટ કરો
     target_ws.update(range_name="A1:H2", values=[row1_titles, row2_values])
     
-    # 2. Row 6 માં NIFTY_50 લાઈવ ભાવ અને સમય અપડેટ કરો
+    # Row 6 માં NIFTY_50 અપડેટ કરો
     target_ws.update(range_name="C6:F6", values=[["NIFTY_50", nifty_live_text, nifty_chg_text, ist_time]])
 
-    # 3. માત્ર A8:P3050 રેન્જ ક્લિયર કરીને અપડેટ કરો (જેથી Row 7 ના હેડર અને કલર સુરક્ષિત રહે!)
+    # Row 7 માં નવા હેડર લખો
+    target_ws.update(range_name="A7:O7", values=headers_row7)
+
+    # A8:P3050 ક્લિયર કરીને A8 થી નવા 15 કોલમ અપડેટ કરો
     target_ws.batch_clear(["A8:P3050"])
-    target_ws.update(range_name="A8", values=clean_stock_rows)
+    target_ws.update(range_name="A8", values=stock_rows)
     
-    print(f"✅ Updated {len(clean_stock_rows)} stocks in custom dashboard layout!")
+    print(f"✅ Updated {len(stock_rows)} stocks with new headers!")
 
 if __name__ == "__main__":
     main()
