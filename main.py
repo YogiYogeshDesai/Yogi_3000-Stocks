@@ -16,10 +16,9 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
-# સવારે 9:15 પછી False કરી દેજો જેથી માત્ર માર્કેટ ટાઈમમાં જ અપડેટ થાય
-TEST_MODE = True 
+# માર્કેટ ટાઈમ (9:15 AM થી 3:35 PM IST) માટે False રાખ્યું છે
+TEST_MODE = False 
 
-# NSE ના તમામ મુખ્ય Sector Indices (Row 1-2 માટે)
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
     ("Nifty Bank", "NSE_INDEX|Nifty Bank"),
@@ -63,13 +62,11 @@ def get_nse_instruments():
     df = pd.DataFrame(data)
     eq_df = df[(df['segment'] == 'NSE_EQ') & (df['instrument_type'] == 'EQ')].copy()
     
-    # ETF અને લિક્વિડ ફંડ્સ દૂર કરવા
     exclude_keywords = ('ETF', 'BEES', 'LIQUID', 'GOLD', 'SILVER', 'NIFTY', 'SENSEX', 'GILT')
     eq_df = eq_df[~eq_df['trading_symbol'].str.endswith(exclude_keywords)]
     eq_df = eq_df[~eq_df['name'].str.contains('ETF|FUND|INDEX', case=False, na=False)]
     
     fno_symbols = set(df[df['segment'] == 'NSE_FO']['underlying_symbol'].dropna().unique())
-    # માત્ર FNO સ્ટોક્સમાં જ "FNO" લખાશે, બાકીના બધા Blank ("") રહેશે
     eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "")
     
     return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000)
@@ -127,11 +124,9 @@ def main():
 
     client = get_gspread_client()
     
-    # 1. જૂની શીટમાંથી Access Token વાંચો
     token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
     access_token = token_sheet.acell(TOKEN_CELL).value.strip()
 
-    # 2. સ્ટોક્સ અને ઈન્ડાઈસીસનો ડેટા લાવો
     stocks_df = get_nse_instruments()
     stock_keys = stocks_df['instrument_key'].tolist()
     index_keys = [k for _, k in TOP_INDICES]
@@ -142,23 +137,21 @@ def main():
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
 
-    # 3. Row 1-2 (તમામ Sector Indices) તૈયાર કરો
+    # Row 1-2 (Sector Indices) માટે net_change નો ઉપયોગ
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
 
     for name, key in TOP_INDICES:
         q_idx = all_quotes.get(key.replace("|", ":")) or {}
-        ohlc_i = q_idx.get("ohlc") or {}
         ltp_i = q_idx.get("last_price") or 0
-        close_i = ohlc_i.get("close") or 0
-        diff_i = round(ltp_i - close_i, 2) if close_i > 0 else 0
-        chg_i = round((diff_i / close_i) * 100, 2) if close_i > 0 else 0
+        diff_i = round(q_idx.get("net_change") or 0, 2)
+        prev_close_i = ltp_i - diff_i
+        chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
         
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
-    # 4. Row 7 ના તમારા 15 હેડર્સ
     headers_row7 = [[
         "FNO", "Symbol", "Price", "Open", "High", "Low", 
         "Change in Rs", "Change %", "Volume", "Volume X", 
@@ -166,7 +159,6 @@ def main():
         "OPEN=LOW/HIGH", "SUPER STRONG"
     ]]
 
-    # 5. Row 8 થી નીચેનો ડેટા (15 કોલમ - A થી O)
     stock_rows = []
     for _, row in stocks_df.iterrows():
         sym = row['trading_symbol']
@@ -177,17 +169,19 @@ def main():
 
         ohlc = q.get("ohlc") or {}
         ltp = q.get("last_price") or 0
-        prev_close = ohlc.get("close") or 0
         open_p = ohlc.get("open") or 0
         high_p = ohlc.get("high") or 0
         low_p = ohlc.get("low") or 0
         vol = q.get("volume") or 0
 
-        if prev_close == 0:
+        if ltp == 0:
             continue
 
-        chg_rs = round(ltp - prev_close, 2)
-        chg_pct = round((chg_rs / prev_close) * 100, 2)
+        # net_change પરથી સાચો Change in Rs અને Change % ગણો
+        chg_rs = round(q.get("net_change") or 0, 2)
+        prev_close = ltp - chg_rs
+        chg_pct = round((chg_rs / prev_close) * 100, 2) if prev_close > 0 else 0
+        
         day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
 
         low_52w, avg_vol_20d = master_map.get(sym, (0.0, 0.0))
@@ -204,14 +198,14 @@ def main():
         super_strong = "🔥 STRONG" if is_strong else "-"
 
         stock_rows.append([
-            fno_type,               # A: FNO (અથવા ખાલી)
+            fno_type,               # A: FNO
             sym,                    # B: Symbol
             ltp,                    # C: Price
             open_p,                 # D: Open
             high_p,                 # E: High
             low_p,                  # F: Low
             chg_rs,                 # G: Change in Rs
-            chg_pct,                # H: Change %
+            chg_pct,                # H: Change % (દા.ત. 4.25 -> જો % ફોર્મેટ રાખ્યું હોય તો 0.0425 મોકલવું પડશે)
             vol,                    # I: Volume
             vol_x,                  # J: Volume X
             day_rec_pct,            # K: Day Recovery %
@@ -225,18 +219,12 @@ def main():
     stock_rows.sort(key=lambda x: x[7], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
-    
-    # Row 1-2 (15 કોલમ: A1 થી O2) અપડેટ કરો
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-
-    # Row 7 માં હેડર લખો
     target_ws.update(range_name="A7:O7", values=headers_row7)
-
-    # A8:O3050 ક્લિયર કરીને A8 થી નવો ડેટા અપડેટ કરો
     target_ws.batch_clear(["A8:O3050"])
     target_ws.update(range_name="A8", values=stock_rows)
     
-    print(f"✅ Updated {len(stock_rows)} stocks & 14 Sector Indices!")
+    print(f"✅ Updated {len(stock_rows)} stocks with live net_change!")
 
 if __name__ == "__main__":
     main()
