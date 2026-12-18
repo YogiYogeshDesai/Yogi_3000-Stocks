@@ -21,7 +21,6 @@ def get_gspread_client():
     return gspread.service_account_from_dict(creds_dict)
 
 def get_nse_instruments():
-    # સાચું URL: https://upstox.com
     host = "assets" + "." + "upstox" + "." + "com"
     url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
     res = requests.get(url)
@@ -41,7 +40,6 @@ def fetch_market_quotes(instrument_keys, access_token):
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}"
     }
-    # સાચું URL: https://upstox.com
     host = "api" + "." + "upstox" + "." + "com"
     base_url = f"https://{host}/v2/market-quote/quotes?instrument_key="
     
@@ -79,13 +77,14 @@ def main():
         if not q:
             continue
 
-        ohlc = q.get("ohlc", {})
-        ltp = q.get("last_price", 0)
-        prev_close = ohlc.get("close", 0)
-        open_p = ohlc.get("open", 0)
-        high_p = ohlc.get("high", 0)
-        low_p = ohlc.get("low", 0)
-        vol = q.get("volume", 0)
+        # NoneType એરરથી બચવા માટે 'or {}' ઉમેર્યું છે
+        ohlc = q.get("ohlc") or {}
+        ltp = q.get("last_price") or 0
+        prev_close = ohlc.get("close") or 0
+        open_p = ohlc.get("open") or 0
+        high_p = ohlc.get("high") or 0
+        low_p = ohlc.get("low") or 0
+        vol = q.get("volume") or 0
 
         if prev_close == 0:
             continue
