@@ -5,7 +5,6 @@ import io
 import requests
 import pandas as pd
 import gspread
-from oauth2client.service_account import ServiceAccountCredentials
 
 # ================= CONFIG =================
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
@@ -17,17 +16,10 @@ DASHBOARD_TAB = "Dashboard"
 # ==========================================
 
 def get_gspread_client():
-    # Google Sheets અને Drive ના સાચા અને પૂરા Scope URLs
-    scope = [
-        "https://google.com",
-        "https://googleapis.com",
-        "https://googleapis.com",
-        "https://googleapis.com"
-    ]
     creds_json = os.environ.get("GCP_CREDENTIALS")
     creds_dict = json.loads(creds_json, strict=False)
-    creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
-    return gspread.authorize(creds)
+    # gspread.service_account_from_dict આપમેળે સાચા Google Sheets અને Drive ના Scopes લઈ લે છે!
+    return gspread.service_account_from_dict(creds_dict)
 
 def get_nse_instruments():
     url = "https://upstox.com"
