@@ -21,8 +21,9 @@ def get_gspread_client():
     return gspread.service_account_from_dict(creds_dict)
 
 def get_nse_instruments():
-    # સાચું સબ-ડોમેન: https://upstox.com
-    url = "https://" + "https://upstox.com" + "/market-quote/instruments/exchange/NSE.json.gz"
+    # સાચું URL: https://upstox.com
+    host = "assets" + "." + "upstox" + "." + "com"
+    url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
     res = requests.get(url)
     with gzip.GzipFile(fileobj=io.BytesIO(res.content)) as f:
         data = json.loads(f.read().decode("utf-8"))
@@ -40,8 +41,9 @@ def fetch_market_quotes(instrument_keys, access_token):
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}"
     }
-    # સાચું સબ-ડોમેન: https://upstox.com
-    base_url = "https://" + "https://upstox.com" + "/v2/market-quote/quotes?instrument_key="
+    # સાચું URL: https://upstox.com
+    host = "api" + "." + "upstox" + "." + "com"
+    base_url = f"https://{host}/v2/market-quote/quotes?instrument_key="
     
     all_quotes = {}
     batch_size = 500
