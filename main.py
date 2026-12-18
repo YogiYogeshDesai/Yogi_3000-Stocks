@@ -21,11 +21,8 @@ def get_gspread_client():
     return gspread.service_account_from_dict(creds_dict)
 
 def get_nse_instruments():
-    # Upstox Instruments Master File URL
-    base_assets = "https://upstox.com"
-    path_assets = "/market-quote/instruments/exchange/NSE.json.gz"
-    url = base_assets + path_assets
-    
+    # સાચું સબ-ડોમેન: https://upstox.com
+    url = "https://" + "https://upstox.com" + "/market-quote/instruments/exchange/NSE.json.gz"
     res = requests.get(url)
     with gzip.GzipFile(fileobj=io.BytesIO(res.content)) as f:
         data = json.loads(f.read().decode("utf-8"))
@@ -43,15 +40,15 @@ def fetch_market_quotes(instrument_keys, access_token):
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}"
     }
-    base_api = "https://upstox.com"
-    path_api = "/v2/market-quote/quotes?instrument_key="
+    # સાચું સબ-ડોમેન: https://upstox.com
+    base_url = "https://" + "https://upstox.com" + "/v2/market-quote/quotes?instrument_key="
     
     all_quotes = {}
     batch_size = 500
     for i in range(0, len(instrument_keys), batch_size):
         batch = instrument_keys[i:i + batch_size]
         keys_str = ",".join(batch)
-        url = base_api + path_api + keys_str
+        url = base_url + keys_str
         resp = requests.get(url, headers=headers).json()
         if resp.get("status") == "success":
             all_quotes.update(resp.get("data", {}))
