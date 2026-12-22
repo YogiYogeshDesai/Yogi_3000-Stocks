@@ -17,7 +17,7 @@ DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
 # માર્કેટ ટાઈમ (9:15 AM થી 3:35 PM IST) માટે False રાખ્યું છે
-TEST_MODE = true
+TEST_MODE = True
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
     ("Nifty Bank", "NSE_INDEX|Nifty Bank"),
