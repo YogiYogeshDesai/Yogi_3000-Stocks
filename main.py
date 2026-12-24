@@ -16,7 +16,6 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
-# માર્કેટ ટાઈમ (9:15 AM થી 3:35 PM IST) માટે False રાખ્યું છે
 TEST_MODE = True
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
@@ -34,6 +33,22 @@ TOP_INDICES = [
     ("Nifty PSU Bank", "NSE_INDEX|Nifty PSU Bank"),
     ("Nifty Fin Service", "NSE_INDEX|Nifty Fin Service")
 ]
+
+SECTOR_CSVS = {
+    "BANK": "https://nseindia.com",
+    "IT": "https://nseindia.com",
+    "AUTO": "https://nseindia.com",
+    "METAL": "https://nseindia.com",
+    "PHARMA": "https://nseindia.com",
+    "FMCG": "https://nseindia.com",
+    "ENERGY": "https://nseindia.com",
+    "REALTY": "https://nseindia.com",
+    "MEDIA": "https://nseindia.com",
+    "PSU BANK": "https://nseindia.com",
+    "FIN SERVICE": "https://nseindia.com",
+    "INFRA": "https://nseindia.com",
+    "PSE": "https://nseindia.com"
+}
 # ==========================================
 
 def is_market_open():
@@ -51,9 +66,27 @@ def get_gspread_client():
     creds_dict = json.loads(creds_json, strict=False)
     return gspread.service_account_from_dict(creds_dict)
 
+def fetch_sector_map():
+    sector_map = {}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    }
+    for sec_name, url in SECTOR_CSVS.items():
+        try:
+            resp = requests.get(url, headers=headers, timeout=10)
+            if resp.status_code == 200:
+                df_sec = pd.read_csv(io.StringIO(resp.text))
+                if 'Symbol' in df_sec.columns:
+                    for sym in df_sec['Symbol'].dropna():
+                        sym_clean = str(sym).strip()
+                        if sym_clean not in sector_map:
+                            sector_map[sym_clean] = sec_name
+        except Exception as e:
+            print(f"⚠️ Sector skip {sec_name}: {e}")
+    return sector_map
 def get_nse_instruments():
-    host = "assets" + "." + "upstox" + "." + "com"
-    url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
+    url = "https://upstox.com"
     res = requests.get(url)
     with gzip.GzipFile(fileobj=io.BytesIO(res.content)) as f:
         data = json.loads(f.read().decode("utf-8"))
@@ -75,16 +108,14 @@ def fetch_market_quotes(instrument_keys, access_token):
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}"
     }
-    host = "api" + "." + "upstox" + "." + "com"
-    base_url = f"https://{host}/v2/market-quote/quotes?instrument_key="
+    base_url = "https://upstox.com"
     
     all_quotes = {}
     batch_size = 500
     for i in range(0, len(instrument_keys), batch_size):
         batch = instrument_keys[i:i + batch_size]
         keys_str = ",".join(batch)
-        url = base_url + keys_str
-        resp = requests.get(url, headers=headers).json()
+        resp = requests.get(base_url + keys_str, headers=headers).json()
         if resp.get("status") == "success":
             all_quotes.update(resp.get("data", {}))
     return all_quotes
@@ -93,30 +124,40 @@ def sync_master_tab(spreadsheet, symbols):
     try:
         master_ws = spreadsheet.worksheet(MASTER_TAB)
     except gspread.exceptions.WorksheetNotFound:
-        master_ws = spreadsheet.add_worksheet(title=MASTER_TAB, rows="3100", cols="4")
+        master_ws = spreadsheet.add_worksheet(title=MASTER_TAB, rows="3100", cols="7")
     
     existing_data = master_ws.get_all_values()
-    if len(existing_data) < len(symbols):
-        master_rows = [["Symbol", "52W_Low", "Avg_Vol_20D"]]
+    has_all_cols = (len(existing_data) > 0 and len(existing_data[0]) >= 6 and existing_data[0][5] == "Sector")
+    
+    if len(existing_data) < len(symbols) or not has_all_cols:
+        print("🔄 Syncing Master_Data with Sector & Prev High/Low...")
+        sector_dict = fetch_sector_map()
+        master_rows = [["Symbol", "52W_Low", "Avg_Vol_20D", "Prev_High", "Prev_Low", "Sector"]]
         for idx, sym in enumerate(symbols, start=2):
             f_low = f'=IFERROR(GOOGLEFINANCE("NSE:"&A{idx}, "low52"), 0)'
             f_vol = f'=IFERROR(GOOGLEFINANCE("NSE:"&A{idx}, "volumeavg"), 0)'
-            master_rows.append([sym, f_low, f_vol])
+            f_prev_high = f'=IFERROR(INDEX(GOOGLEFINANCE("NSE:"&A{idx}, "high", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1)), ROWS(GOOGLEFINANCE("NSE:"&A{idx}, "high", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1))), 2), 0)'
+            f_prev_low = f'=IFERROR(INDEX(GOOGLEFINANCE("NSE:"&A{idx}, "low", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1)), ROWS(GOOGLEFINANCE("NSE:"&A{idx}, "low", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1))), 2), 0)'
+            sec = sector_dict.get(sym, "OTHER")
+            master_rows.append([sym, f_low, f_vol, f_prev_high, f_prev_low, sec])
+        
         master_ws.clear()
         master_ws.update(range_name="A1", values=master_rows, value_input_option="USER_ENTERED")
-        return {}
+        return {sym: (0.0, 0.0, 0.0, 0.0, sector_dict.get(sym, "OTHER")) for sym in symbols}
     
     master_map = {}
     for row in existing_data[1:]:
-        if len(row) >= 3:
+        if len(row) >= 6:
             try:
                 low52 = float(row[1]) if row[1] not in ("", "#N/A", "Loading...") else 0.0
                 avg_vol = float(row[2]) if row[2] not in ("", "#N/A", "Loading...") else 0.0
-                master_map[row[0]] = (low52, avg_vol)
+                prev_h = float(row[3]) if row[3] not in ("", "#N/A", "Loading...") else 0.0
+                prev_l = float(row[4]) if row[4] not in ("", "#N/A", "Loading...") else 0.0
+                sec = row[5] if row[5] else "OTHER"
+                master_map[row[0]] = (low52, avg_vol, prev_h, prev_l, sec)
             except ValueError:
-                master_map[row[0]] = (0.0, 0.0)
+                master_map[row[0]] = (0.0, 0.0, 0.0, 0.0, row[5] if len(row) >= 6 else "OTHER")
     return master_map
-
 def main():
     if not is_market_open():
         return
@@ -136,7 +177,6 @@ def main():
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
 
-    # Row 1-2 (Sector Indices) માટે net_change નો ઉપયોગ
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
@@ -152,10 +192,11 @@ def main():
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
     headers_row7 = [[
-        "FNO", "Symbol", "Price", "Open", "High", "Low", 
+        "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low", 
         "Change in Rs", "Change %", "Volume", "Volume X", 
         "Day Recovery %", "52W Low", "52W Low Rec %", 
-        "OPEN=LOW/HIGH", "SUPER STRONG"
+        "OPEN=LOW/HIGH", "SUPER STRONG",
+        "Prev High", "Prev Low", "Prev Close"
     ]]
 
     stock_rows = []
@@ -176,14 +217,13 @@ def main():
         if ltp == 0:
             continue
 
-        # net_change પરથી સાચો Change in Rs અને Change % ગણો
         chg_rs = round(q.get("net_change") or 0, 2)
-        prev_close = ltp - chg_rs
+        prev_close = round(ltp - chg_rs, 2)
         chg_pct = round((chg_rs / prev_close) * 100, 2) if prev_close > 0 else 0
         
         day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
 
-        low_52w, avg_vol_20d = master_map.get(sym, (0.0, 0.0))
+        low_52w, avg_vol_20d, prev_high, prev_low, sector = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "OTHER"))
         vol_x = round(vol / avg_vol_20d, 1) if avg_vol_20d > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
 
@@ -197,33 +237,21 @@ def main():
         super_strong = "🔥 STRONG" if is_strong else "-"
 
         stock_rows.append([
-            fno_type,               # A: FNO
-            sym,                    # B: Symbol
-            ltp,                    # C: Price
-            open_p,                 # D: Open
-            high_p,                 # E: High
-            low_p,                  # F: Low
-            chg_rs,                 # G: Change in Rs
-            chg_pct,                # H: Change % (દા.ત. 4.25 -> જો % ફોર્મેટ રાખ્યું હોય તો 0.0425 મોકલવું પડશે)
-            vol,                    # I: Volume
-            vol_x,                  # J: Volume X
-            day_rec_pct,            # K: Day Recovery %
-            low_52w,                # L: 52W Low
-            rec_52w_pct,            # M: 52W Low Rec %
-            open_status,            # N: OPEN=LOW/HIGH
-            super_strong            # O: SUPER STRONG
+            fno_type, sym, sector, ltp, open_p, high_p, low_p, 
+            chg_rs, chg_pct, vol, vol_x, day_rec_pct, 
+            low_52w, rec_52w_pct, open_status, super_strong,
+            prev_high, prev_low, prev_close
         ])
 
-    # Change % મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
-    stock_rows.sort(key=lambda x: x[7], reverse=True)
+    stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:O7", values=headers_row7)
-    target_ws.batch_clear(["A8:O3050"])
+    target_ws.update(range_name="A7:S7", values=headers_row7)
+    target_ws.batch_clear(["A8:S3050"])
     target_ws.update(range_name="A8", values=stock_rows)
     
-    print(f"✅ Updated {len(stock_rows)} stocks with live net_change!")
+    print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
 
 if __name__ == "__main__":
     main()
