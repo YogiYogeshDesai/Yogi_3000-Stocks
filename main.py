@@ -16,6 +16,7 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
+# માર્કેટ ટાઈમ (9:15 AM થી 3:35 PM IST) માટે False રાખ્યું છે
 TEST_MODE = True
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
@@ -34,20 +35,22 @@ TOP_INDICES = [
     ("Nifty Fin Service", "NSE_INDEX|Nifty Fin Service")
 ]
 
-SECTOR_CSVS = {
-    "BANK": "https://nseindia.com",
-    "IT": "https://nseindia.com",
-    "AUTO": "https://nseindia.com",
-    "METAL": "https://nseindia.com",
-    "PHARMA": "https://nseindia.com",
-    "FMCG": "https://nseindia.com",
-    "ENERGY": "https://nseindia.com",
-    "REALTY": "https://nseindia.com",
-    "MEDIA": "https://nseindia.com",
-    "PSU BANK": "https://nseindia.com",
-    "FIN SERVICE": "https://nseindia.com",
-    "INFRA": "https://nseindia.com",
-    "PSE": "https://nseindia.com"
+SECTOR_FILES = {
+    "BANK": "ind_niftybanklist.csv",
+    "IT": "ind_niftyitlist.csv",
+    "AUTO": "ind_niftyautolist.csv",
+    "METAL": "ind_niftymetallist.csv",
+    "PHARMA": "ind_niftypharmalist.csv",
+    "FMCG": "ind_niftyfmcglist.csv",
+    "ENERGY": "ind_niftyenergylist.csv",
+    "REALTY": "ind_niftyrealtylist.csv",
+    "MEDIA": "ind_niftymedialist.csv",
+    "PSU BANK": "ind_niftypsubanklist.csv",
+    "FIN SERVICE": "ind_niftyfinancelist.csv",
+    "INFRA": "ind_niftyinfralist.csv",
+    "PSE": "ind_niftypselist.csv",
+    "CHEMICALS": "ind_niftychemicalslist.csv",
+    "DEFENCE": "ind_niftyindiadefencelist.csv"
 }
 # ==========================================
 
@@ -68,11 +71,13 @@ def get_gspread_client():
 
 def fetch_sector_map():
     sector_map = {}
+    nse_host = "nsearchives" + "." + "nseindia" + "." + "com"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
     }
-    for sec_name, url in SECTOR_CSVS.items():
+    for sec_name, csv_file in SECTOR_FILES.items():
+        url = f"https://{nse_host}/content/indices/{csv_file}"
         try:
             resp = requests.get(url, headers=headers, timeout=10)
             if resp.status_code == 200:
@@ -85,8 +90,10 @@ def fetch_sector_map():
         except Exception as e:
             print(f"⚠️ Sector skip {sec_name}: {e}")
     return sector_map
+
 def get_nse_instruments():
-    url = "https://upstox.com"
+    host = "assets" + "." + "upstox" + "." + "com"
+    url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
     res = requests.get(url)
     with gzip.GzipFile(fileobj=io.BytesIO(res.content)) as f:
         data = json.loads(f.read().decode("utf-8"))
@@ -108,7 +115,8 @@ def fetch_market_quotes(instrument_keys, access_token):
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}"
     }
-    base_url = "https://upstox.com"
+    host = "api" + "." + "upstox" + "." + "com"
+    base_url = f"https://{host}/v2/market-quote/quotes?instrument_key="
     
     all_quotes = {}
     batch_size = 500
@@ -158,6 +166,7 @@ def sync_master_tab(spreadsheet, symbols):
             except ValueError:
                 master_map[row[0]] = (0.0, 0.0, 0.0, 0.0, row[5] if len(row) >= 6 else "OTHER")
     return master_map
+
 def main():
     if not is_market_open():
         return
@@ -231,27 +240,21 @@ def main():
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
         elif high_p > 0 and abs(open_p - high_p) / high_p <= 0.001:
-            open_status = "OPEN = HIGH"
-
+        open_status = "OPEN = HIGH"
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "🔥 STRONG" if is_strong else "-"
-
         stock_rows.append([
-            fno_type, sym, sector, ltp, open_p, high_p, low_p, 
-            chg_rs, chg_pct, vol, vol_x, day_rec_pct, 
-            low_52w, rec_52w_pct, open_status, super_strong,
-            prev_high, prev_low, prev_close
+        fno_type, sym, sector, ltp, open_p, high_p, low_p,
+        chg_rs, chg_pct, vol, vol_x, day_rec_pct,
+        low_52w, rec_52w_pct, open_status, super_strong,
+        prev_high, prev_low, prev_close
         ])
-
-    stock_rows.sort(key=lambda x: x[8], reverse=True)
-
-    target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
-    target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:S7", values=headers_row7)
-    target_ws.batch_clear(["A8:S3050"])
-    target_ws.update(range_name="A8", values=stock_rows)
-    
-    print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
-
-if __name__ == "__main__":
-    main()
+        stock_rows.sort(key=lambda x: x[8], reverse=True)
+        target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
+        target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
+        target_ws.update(range_name="A7:S7", values=headers_row7)
+        target_ws.batch_clear(["A8:S3050"])
+        target_ws.update(range_name="A8", values=stock_rows)
+        print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
+        if name == "main":
+        main()
