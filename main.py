@@ -68,13 +68,28 @@ def get_gspread_client():
 
 def fetch_sector_map():
     sector_map = {}
-    nse_host = "nsearchives" + "." + "nseindia" + "." + "com"
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        "Referer": "https://niftyindices.com"
     }
+    # 1. પહેલા Nifty Total Market (750 સ્ટોક્સના બધા સેક્ટર) લાવો
+    try:
+        url_total = "https://niftyindices.com"
+        resp = requests.get(url_total, headers=headers, timeout=15)
+        if resp.status_code == 200:
+            df_tot = pd.read_csv(io.StringIO(resp.text))
+            if 'Symbol' in df_tot.columns and 'Industry' in df_tot.columns:
+                for _, r in df_tot.iterrows():
+                    sym = str(r['Symbol']).strip()
+                    ind = str(r['Industry']).strip().upper()
+                    if sym and ind and ind != "NAN":
+                        sector_map[sym] = ind
+    except Exception as e:
+        print(f"Total market fetch skip: {e}")
+
+    # 2. મુખ્ય સેક્ટોરલ ઇન્ડાઇસિસથી ઓવરરાઇડ કરો (જેમ કે BANK, IT, AUTO વગેરે)
     for sec_name, csv_file in SECTOR_FILES.items():
-        url = f"https://{nse_host}/content/indices/{csv_file}"
+        url = f"https://niftyindices.com{csv_file}"
         try:
             resp = requests.get(url, headers=headers, timeout=10)
             if resp.status_code == 200:
@@ -82,11 +97,13 @@ def fetch_sector_map():
                 if 'Symbol' in df_sec.columns:
                     for sym in df_sec['Symbol'].dropna():
                         sym_clean = str(sym).strip()
-                        if sym_clean not in sector_map:
-                            sector_map[sym_clean] = sec_name
+                        sector_map[sym_clean] = sec_name
         except Exception as e:
             print(f"Sector skip {sec_name}: {e}")
+
+    print(f"Loaded sectors for {len(sector_map)} stocks.")
     return sector_map
+
 def get_nse_instruments():
     host = "assets" + "." + "upstox" + "." + "com"
     url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
