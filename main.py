@@ -70,25 +70,36 @@ def fetch_sector_map():
     sector_map = {}
     host = "scanner" + "." + "tradingview" + "." + "com"
     url = f"https://{host}/india/scan"
-    payload = {
-        "filter": [{"left": "exchange", "operation": "equal", "right": "NSE"}],
-        "options": {"lang": "en"},
-        "symbols": {"query": {"types": ["stock"]}, "tickers": []},
-        "columns": ["name", "sector"],
-        "range": [0, 5000]
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Content-Type": "application/json"
     }
-    try:
-        resp = requests.post(url, json=payload, timeout=15)
-        if resp.status_code == 200:
-            items = resp.json().get("data", [])
-            for item in items:
-                d = item.get("d", [])
-                if len(d) >= 2 and d[0] and d[1]:
-                    sym = str(d[0]).strip().upper()
-                    sec = str(d[1]).strip().upper()
-                    sector_map[sym] = sec
-    except Exception as e:
-        print(f"Sector fetch error: {e}")
+    
+    # TradingView એકવારમાં 1000 સ્ટોક્સ આપે છે, એટલે 3 બેચ (0 થી 3000) ચલાવીશું
+    for start in range(0, 3500, 1000):
+        payload = {
+            "filter": [{"left": "exchange", "operation": "equal", "right": "NSE"}],
+            "options": {"lang": "en"},
+            "symbols": {"query": {"types": ["stock"]}, "tickers": []},
+            "columns": ["name", "sector"],
+            "sort": {"sortBy": "name", "sortOrder": "asc"},
+            "range": [start, start + 1000]
+        }
+        try:
+            resp = requests.post(url, json=payload, headers=headers, timeout=15)
+            if resp.status_code == 200:
+                items = resp.json().get("data", [])
+                if not items:
+                    break
+                for item in items:
+                    d = item.get("d", [])
+                    if len(d) >= 2 and d[0] and d[1]:
+                        sym = str(d[0]).strip().upper()
+                        sec = str(d[1]).strip().upper()
+                        sector_map[sym] = sec
+        except Exception as e:
+            print(f"Sector batch {start} error: {e}")
+
     print(f"Loaded sectors for {len(sector_map)} NSE stocks.")
     return sector_map
 
