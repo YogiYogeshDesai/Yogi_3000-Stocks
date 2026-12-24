@@ -68,41 +68,30 @@ def get_gspread_client():
 
 def fetch_sector_map():
     sector_map = {}
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Referer": "https://niftyindices.com"
+    host = "scanner" + "." + "tradingview" + "." + "com"
+    url = f"https://{host}/india/scan"
+    payload = {
+        "filter": [{"left": "exchange", "operation": "equal", "right": "NSE"}],
+        "options": {"lang": "en"},
+        "symbols": {"query": {"types": ["stock"]}, "tickers": []},
+        "columns": ["name", "sector"],
+        "range": [0, 5000]
     }
-    # 1. પહેલા Nifty Total Market (750 સ્ટોક્સના બધા સેક્ટર) લાવો
     try:
-        url_total = "https://niftyindices.com"
-        resp = requests.get(url_total, headers=headers, timeout=15)
+        resp = requests.post(url, json=payload, timeout=15)
         if resp.status_code == 200:
-            df_tot = pd.read_csv(io.StringIO(resp.text))
-            if 'Symbol' in df_tot.columns and 'Industry' in df_tot.columns:
-                for _, r in df_tot.iterrows():
-                    sym = str(r['Symbol']).strip()
-                    ind = str(r['Industry']).strip().upper()
-                    if sym and ind and ind != "NAN":
-                        sector_map[sym] = ind
+            items = resp.json().get("data", [])
+            for item in items:
+                d = item.get("d", [])
+                if len(d) >= 2 and d[0] and d[1]:
+                    sym = str(d[0]).strip().upper()
+                    sec = str(d[1]).strip().upper()
+                    sector_map[sym] = sec
     except Exception as e:
-        print(f"Total market fetch skip: {e}")
-
-    # 2. મુખ્ય સેક્ટોરલ ઇન્ડાઇસિસથી ઓવરરાઇડ કરો (જેમ કે BANK, IT, AUTO વગેરે)
-    for sec_name, csv_file in SECTOR_FILES.items():
-        url = f"https://niftyindices.com{csv_file}"
-        try:
-            resp = requests.get(url, headers=headers, timeout=10)
-            if resp.status_code == 200:
-                df_sec = pd.read_csv(io.StringIO(resp.text))
-                if 'Symbol' in df_sec.columns:
-                    for sym in df_sec['Symbol'].dropna():
-                        sym_clean = str(sym).strip()
-                        sector_map[sym_clean] = sec_name
-        except Exception as e:
-            print(f"Sector skip {sec_name}: {e}")
-
-    print(f"Loaded sectors for {len(sector_map)} stocks.")
+        print(f"Sector fetch error: {e}")
+    print(f"Loaded sectors for {len(sector_map)} NSE stocks.")
     return sector_map
+
 
 def get_nse_instruments():
     host = "assets" + "." + "upstox" + "." + "com"
