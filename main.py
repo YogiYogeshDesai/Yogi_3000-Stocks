@@ -7,7 +7,6 @@ import pandas as pd
 import gspread
 import datetime as dt
 
-# ================= CONFIG =================
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
 TOKEN_TAB_NAME = "CurrentExp.Dec15"
 TOKEN_CELL = "B1"
@@ -16,7 +15,6 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 
-# માર્કેટ ટાઈમ (9:15 AM થી 3:35 PM IST) માટે False રાખ્યું છે
 TEST_MODE = True
 TOP_INDICES = [
     ("NIFTY", "NSE_INDEX|Nifty 50"),
@@ -52,7 +50,6 @@ SECTOR_FILES = {
     "CHEMICALS": "ind_niftychemicalslist.csv",
     "DEFENCE": "ind_niftyindiadefencelist.csv"
 }
-# ==========================================
 
 def is_market_open():
     if TEST_MODE:
@@ -60,7 +57,7 @@ def is_market_open():
     ist_now = dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)
     mins = ist_now.hour * 60 + ist_now.minute
     if ist_now.weekday() >= 5 or mins < 540 or mins > 950:
-        print("⏸️ Market closed. Skipping update.")
+        print("Market closed. Skipping update.")
         return False
     return True
 
@@ -88,26 +85,21 @@ def fetch_sector_map():
                         if sym_clean not in sector_map:
                             sector_map[sym_clean] = sec_name
         except Exception as e:
-            print(f"⚠️ Sector skip {sec_name}: {e}")
+            print(f"Sector skip {sec_name}: {e}")
     return sector_map
-
 def get_nse_instruments():
     host = "assets" + "." + "upstox" + "." + "com"
     url = f"https://{host}/market-quote/instruments/exchange/NSE.json.gz"
     res = requests.get(url)
     with gzip.GzipFile(fileobj=io.BytesIO(res.content)) as f:
         data = json.loads(f.read().decode("utf-8"))
-    
     df = pd.DataFrame(data)
     eq_df = df[(df['segment'] == 'NSE_EQ') & (df['instrument_type'] == 'EQ')].copy()
-    
     exclude_keywords = ('ETF', 'BEES', 'LIQUID', 'GOLD', 'SILVER', 'NIFTY', 'SENSEX', 'GILT')
     eq_df = eq_df[~eq_df['trading_symbol'].str.endswith(exclude_keywords)]
     eq_df = eq_df[~eq_df['name'].str.contains('ETF|FUND|INDEX', case=False, na=False)]
-    
     fno_symbols = set(df[df['segment'] == 'NSE_FO']['underlying_symbol'].dropna().unique())
     eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "")
-    
     return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000)
 
 def fetch_market_quotes(instrument_keys, access_token):
@@ -117,7 +109,6 @@ def fetch_market_quotes(instrument_keys, access_token):
     }
     host = "api" + "." + "upstox" + "." + "com"
     base_url = f"https://{host}/v2/market-quote/quotes?instrument_key="
-    
     all_quotes = {}
     batch_size = 500
     for i in range(0, len(instrument_keys), batch_size):
@@ -133,12 +124,10 @@ def sync_master_tab(spreadsheet, symbols):
         master_ws = spreadsheet.worksheet(MASTER_TAB)
     except gspread.exceptions.WorksheetNotFound:
         master_ws = spreadsheet.add_worksheet(title=MASTER_TAB, rows="3100", cols="7")
-    
     existing_data = master_ws.get_all_values()
     has_all_cols = (len(existing_data) > 0 and len(existing_data[0]) >= 6 and existing_data[0][5] == "Sector")
-    
     if len(existing_data) < len(symbols) or not has_all_cols:
-        print("🔄 Syncing Master_Data with Sector & Prev High/Low...")
+        print("Syncing Master_Data with Sector and Prev High/Low...")
         sector_dict = fetch_sector_map()
         master_rows = [["Symbol", "52W_Low", "Avg_Vol_20D", "Prev_High", "Prev_Low", "Sector"]]
         for idx, sym in enumerate(symbols, start=2):
@@ -148,11 +137,9 @@ def sync_master_tab(spreadsheet, symbols):
             f_prev_low = f'=IFERROR(INDEX(GOOGLEFINANCE("NSE:"&A{idx}, "low", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1)), ROWS(GOOGLEFINANCE("NSE:"&A{idx}, "low", WORKDAY(TODAY(), -5), WORKDAY(TODAY(), -1))), 2), 0)'
             sec = sector_dict.get(sym, "OTHER")
             master_rows.append([sym, f_low, f_vol, f_prev_high, f_prev_low, sec])
-        
         master_ws.clear()
         master_ws.update(range_name="A1", values=master_rows, value_input_option="USER_ENTERED")
         return {sym: (0.0, 0.0, 0.0, 0.0, sector_dict.get(sym, "OTHER")) for sym in symbols}
-    
     master_map = {}
     for row in existing_data[1:]:
         if len(row) >= 6:
@@ -166,48 +153,37 @@ def sync_master_tab(spreadsheet, symbols):
             except ValueError:
                 master_map[row[0]] = (0.0, 0.0, 0.0, 0.0, row[5] if len(row) >= 6 else "OTHER")
     return master_map
-
 def main():
     if not is_market_open():
         return
-
     client = get_gspread_client()
-    
     token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
     access_token = token_sheet.acell(TOKEN_CELL).value.strip()
-
     stocks_df = get_nse_instruments()
     stock_keys = stocks_df['instrument_key'].tolist()
     index_keys = [k for _, k in TOP_INDICES]
-    
     all_quotes = fetch_market_quotes(index_keys + stock_keys, access_token)
-
     spreadsheet = client.open(NEW_SHEET_NAME)
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
-
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
-
     for name, key in TOP_INDICES:
         q_idx = all_quotes.get(key.replace("|", ":")) or {}
         ltp_i = q_idx.get("last_price") or 0
         diff_i = round(q_idx.get("net_change") or 0, 2)
         prev_close_i = ltp_i - diff_i
         chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
-        
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
-
     headers_row7 = [[
-        "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low", 
-        "Change in Rs", "Change %", "Volume", "Volume X", 
-        "Day Recovery %", "52W Low", "52W Low Rec %", 
+        "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low",
+        "Change in Rs", "Change %", "Volume", "Volume X",
+        "Day Recovery %", "52W Low", "52W Low Rec %",
         "OPEN=LOW/HIGH", "SUPER STRONG",
         "Prev High", "Prev Low", "Prev Close"
     ]]
-
     stock_rows = []
     for _, row in stocks_df.iterrows():
         sym = row['trading_symbol']
@@ -215,52 +191,41 @@ def main():
         q = all_quotes.get(f"NSE_EQ:{sym}")
         if not q:
             continue
-
         ohlc = q.get("ohlc") or {}
         ltp = q.get("last_price") or 0
         open_p = ohlc.get("open") or 0
         high_p = ohlc.get("high") or 0
         low_p = ohlc.get("low") or 0
         vol = q.get("volume") or 0
-
         if ltp == 0:
             continue
-
         chg_rs = round(q.get("net_change") or 0, 2)
         prev_close = round(ltp - chg_rs, 2)
         chg_pct = round((chg_rs / prev_close) * 100, 2) if prev_close > 0 else 0
-        
         day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
-
         low_52w, avg_vol_20d, prev_high, prev_low, sector = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "OTHER"))
         vol_x = round(vol / avg_vol_20d, 1) if avg_vol_20d > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
-
-               open_status = "-"
+        open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
         elif high_p > 0 and abs(open_p - high_p) / high_p <= 0.001:
             open_status = "OPEN = HIGH"
-
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
-        super_strong = "🔥 STRONG" if is_strong else "-"
-
+        super_strong = "STRONG" if is_strong else "-"
         stock_rows.append([
             fno_type, sym, sector, ltp, open_p, high_p, low_p,
             chg_rs, chg_pct, vol, vol_x, day_rec_pct,
             low_52w, rec_52w_pct, open_status, super_strong,
             prev_high, prev_low, prev_close
         ])
-
     stock_rows.sort(key=lambda x: x[8], reverse=True)
-
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     target_ws.update(range_name="A7:S7", values=headers_row7)
     target_ws.batch_clear(["A8:S3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-
-    print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
+    print(f"Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
 
 if __name__ == "__main__":
     main()
