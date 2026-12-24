@@ -196,7 +196,7 @@ def main():
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
     headers_row7 = [[
         "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low",
-        "Change in Rs", "Change %", "Volume", "Volume X",
+        "Change in Rs", "Change %", "Volume", "Vol Avg", "Volume X",
         "Day Recovery %", "52W Low", "52W Low Rec %",
         "OPEN=LOW/HIGH", "SUPER STRONG",
         "Prev High", "Prev Low", "Prev Close"
@@ -221,6 +221,7 @@ def main():
         chg_pct = round((chg_rs / prev_close) * 100, 2) if prev_close > 0 else 0
         day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
         low_52w, avg_vol_20d, prev_high, prev_low, sector = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "OTHER"))
+        vol_avg = round(avg_vol_20d)
         vol_x = round(vol / avg_vol_20d, 1) if avg_vol_20d > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
         open_status = "-"
@@ -232,17 +233,17 @@ def main():
         super_strong = "STRONG" if is_strong else "-"
         stock_rows.append([
             fno_type, sym, sector, ltp, open_p, high_p, low_p,
-            chg_rs, chg_pct, vol, vol_x, day_rec_pct,
+            chg_rs, chg_pct, vol, vol_avg, vol_x, day_rec_pct,
             low_52w, rec_52w_pct, open_status, super_strong,
             prev_high, prev_low, prev_close
         ])
     stock_rows.sort(key=lambda x: x[8], reverse=True)
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:S7", values=headers_row7)
-    target_ws.batch_clear(["A8:S3050"])
+    target_ws.update(range_name="A7:T7", values=headers_row7)
+    target_ws.batch_clear(["A8:T3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
+    print(f"Updated {len(stock_rows)} stocks with Vol Avg!")
 
 if __name__ == "__main__":
     main()
