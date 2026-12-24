@@ -236,25 +236,31 @@ def main():
         vol_x = round(vol / avg_vol_20d, 1) if avg_vol_20d > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
 
-        open_status = "-"
+               open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
         elif high_p > 0 and abs(open_p - high_p) / high_p <= 0.001:
-        open_status = "OPEN = HIGH"
+            open_status = "OPEN = HIGH"
+
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "🔥 STRONG" if is_strong else "-"
+
         stock_rows.append([
-        fno_type, sym, sector, ltp, open_p, high_p, low_p,
-        chg_rs, chg_pct, vol, vol_x, day_rec_pct,
-        low_52w, rec_52w_pct, open_status, super_strong,
-        prev_high, prev_low, prev_close
+            fno_type, sym, sector, ltp, open_p, high_p, low_p,
+            chg_rs, chg_pct, vol, vol_x, day_rec_pct,
+            low_52w, rec_52w_pct, open_status, super_strong,
+            prev_high, prev_low, prev_close
         ])
-        stock_rows.sort(key=lambda x: x[8], reverse=True)
-        target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
-        target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-        target_ws.update(range_name="A7:S7", values=headers_row7)
-        target_ws.batch_clear(["A8:S3050"])
-        target_ws.update(range_name="A8", values=stock_rows)
-        print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
-        if name == "main":
-        main()
+
+    stock_rows.sort(key=lambda x: x[8], reverse=True)
+
+    target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
+    target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
+    target_ws.update(range_name="A7:S7", values=headers_row7)
+    target_ws.batch_clear(["A8:S3050"])
+    target_ws.update(range_name="A8", values=stock_rows)
+
+    print(f"✅ Updated {len(stock_rows)} stocks with Sector & Prev High, Low, Close!")
+
+if __name__ == "__main__":
+    main()
