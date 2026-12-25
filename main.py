@@ -225,8 +225,8 @@ def main():
         day_rec_pct = round(((ltp - low_p) / (high_p - low_p)) * 100, 2) if high_p != low_p else 0
         low_52w, avg_vol_20d, prev_high, prev_low, sector = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "OTHER"))
         vol_avg = round(avg_vol_20d)
-        traded_vol_crs = round((vol * ltp) / 10000000, 2)
-        vol_x = round(vol / avg_vol_20d, 2) if avg_vol_20d > 0 else 0
+        traded_vol_crs = round((vol_avg * ltp) / 10000000, 2)
+        vol_x = round(vol_avg / vol, 2) if vol > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
@@ -243,7 +243,6 @@ def main():
             prev_high, prev_low, prev_close
         ])
 
-    # Change % (index 8) મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
     stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
@@ -251,7 +250,7 @@ def main():
     target_ws.update(range_name="A7:U7", values=headers_row7)
     target_ws.batch_clear(["A8:V3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks in exact column order!")
+    print(f"Updated {len(stock_rows)} stocks with 2.22 & 1509.57 formula!")
 
 if __name__ == "__main__":
     main()
