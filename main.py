@@ -194,6 +194,7 @@ def main():
         chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
+
     headers_row7 = [[
         "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low",
         "Change in Rs", "Change %", "Volume", "Volume Avg.",
@@ -202,6 +203,7 @@ def main():
         "OPEN=LOW/HIGH", "SUPER STRONG",
         "Prev High", "Prev Low", "Prev Close"
     ]]
+
     stock_rows = []
     for _, row in stocks_df.iterrows():
         sym = row['trading_symbol']
@@ -233,19 +235,23 @@ def main():
             open_status = "OPEN = HIGH"
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "STRONG" if is_strong else "-"
+
         stock_rows.append([
             fno_type, sym, sector, ltp, open_p, high_p, low_p,
             chg_rs, chg_pct, vol, vol_avg, traded_vol_crs, vol_x, day_rec_pct,
             low_52w, rec_52w_pct, open_status, super_strong,
             prev_high, prev_low, prev_close
         ])
+
+    # Change % (index 8) મુજબ ઉતરતા ક્રમમાં સોર્ટ કરો
     stock_rows.sort(key=lambda x: x[8], reverse=True)
+
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     target_ws.update(range_name="A7:U7", values=headers_row7)
-    target_ws.batch_clear(["A8:U3050"])
+    target_ws.batch_clear(["A8:V3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with Volume Avg & Treaded Vol.(Crs)!")
+    print(f"Updated {len(stock_rows)} stocks in exact column order!")
 
 if __name__ == "__main__":
     main()
