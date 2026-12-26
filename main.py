@@ -5,55 +5,29 @@ import io
 import requests
 import pandas as pd
 import gspread
+import time
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 
 VCP_CACHE_TAB = "VCP_Cache"
 
 def fetch_single_vcp_history(args):
-    sym, inst_key, access_token, from_str, to_str, cw_start_str, cm_start_str = args
-    host = "api" + "." + "upstox" + "." + "com"
-    encoded_key = inst_key.replace("|", "%7C")
-    url = f"https://{host}/v2/historical-candle/{encoded_key}/day/{to_str}/{from_str}"
-    headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
-    try:
-        resp = requests.get(url, headers=headers, timeout=10)
-        if resp.status_code != 200:
-            return [sym, 0, 0, 0, 0]
-        candles = resp.json().get("data", {}).get("candles", [])
-        if not candles:
-            return [sym, 0, 0, 0, 0]
-        # Upstox candles are sorted newest first: [timestamp, open, high, low, close, volume, oi]
-        last_7 = candles[:7]
-        avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
-        avg_vol_7d = sum(float(c[5]) for c in last_7) / len(last_7) if last_7 else 0
-        w_lows = [float(c[3]) for c in candles if c[0][:10] >= cw_start_str and float(c[3]) > 0]
-        m_lows = [float(c[3]) for c in candles if c[0][:10] >= cm_start_str and float(c[3]) > 0]
-        week_low = min(w_lows) if w_lows else 0
-        month_low = min(m_lows) if m_lows else 0
-        return [sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2), round(week_low, 2), round(month_low, 2)]
-    except Exception:
-        return [sym, 0, 0, 0, 0]
-
-def fetch_single_vcp_history(args):
     sym, inst_key, access_token, from_str, to_str, cw_start_str, cm_start_str, today_str = args
     host = "api" + "." + "upstox" + "." + "com"
-    encoded_key = inst_key.replace("|", "%7C")
-    url = f"https://{host}/v2/historical-candle/{encoded_key}/day/{to_str}/{from_str}"
+    url = f"https://{host}/v2/historical-candle/{inst_key}/day/{to_str}/{from_str}"
     headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
-    for _ in range(2):
+    for attempt in range(3):
         try:
-            resp = requests.get(url, headers=headers, timeout=12)
+            time.sleep(0.12)
+            resp = requests.get(url, headers=headers, timeout=10)
             if resp.status_code == 429:
-                import time
-                time.sleep(1.5)
+                time.sleep(1.5 * (attempt + 1))
                 continue
             if resp.status_code != 200:
                 return [sym, 0, 0, 0, 0]
             candles = resp.json().get("data", {}).get("candles", [])
             if not candles:
                 return [sym, 0, 0, 0, 0]
-            # આજની કેન્ડલ છોડીને પાછલા 7 ટ્રેડિંગ દિવસ ગણવા (Google Sheet SEQUENCE(7,1,nv-7) મુજબ)
             past_candles = [c for c in candles if c[0][:10] < today_str]
             last_7 = past_candles[:7] if len(past_candles) >= 7 else candles[:7]
             avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
@@ -64,7 +38,7 @@ def fetch_single_vcp_history(args):
             month_low = min(m_lows) if m_lows else 0
             return [sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2), round(week_low, 2), round(month_low, 2)]
         except Exception:
-            pass
+            time.sleep(0.5)
     return [sym, 0, 0, 0, 0]
 
 def get_vcp_history_map(spreadsheet, stocks_df, access_token):
@@ -80,12 +54,14 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
         for r in existing[1:]:
             if len(r) >= 5:
                 try:
-                    vcp_map[r[0]] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]))
+                    if float(r[1]) > 0:
+                        vcp_map[r[0]] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]))
                 except ValueError:
                     pass
-        return vcp_map
+        if len(vcp_map) > 500:
+            return vcp_map
 
-    print("Fetching Upstox historical candles for VCP (safe rate limit)...")
+    print("Fetching Upstox historical candles for VCP (100% Upstox API)...")
     from_date = (ist_today - dt.timedelta(days=40)).strftime("%Y-%m-%d")
     cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
     cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
@@ -93,13 +69,16 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
         (row['trading_symbol'], row['instrument_key'], access_token, from_date, today_str, cw_start, cm_start, today_str)
         for _, row in stocks_df.iterrows()
     ]
-    with ThreadPoolExecutor(max_workers=8) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         results = list(executor.map(fetch_single_vcp_history, tasks))
 
+    valid_count = sum(1 for r in results if r[1] > 0)
+    print(f"Upstox VCP history loaded for {valid_count}/{len(results)} stocks.")
     cache_rows = [[today_str, "Avg_Vol_7D", "Avg_Prc_7D", "Week_Low", "Month_Low"]] + results
     cache_ws.clear()
     cache_ws.update(range_name="A1", values=cache_rows)
-    return {r[0]: (r[1], r[2], r[3], r[4]) for r in results}
+    return {r[0]: (r[1], r[2], r[3], r[4]) for r in results if r[1] > 0}
+
 
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
 TOKEN_TAB_NAME = "CurrentExp.Dec15"
