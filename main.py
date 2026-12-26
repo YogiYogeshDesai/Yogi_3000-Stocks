@@ -243,7 +243,7 @@ def main():
             prev_high, prev_low, prev_close
         ])
 
-       stock_rows.sort(key=lambda x: x[8], reverse=True)
+    stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
