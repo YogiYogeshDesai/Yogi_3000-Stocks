@@ -243,9 +243,9 @@ def main():
             prev_high, prev_low, prev_close
         ])
 
-    stock_rows.sort(key=lambda x: x[8], reverse=True)
+       stock_rows.sort(key=lambda x: x[8], reverse=True)
 
-        target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
+    target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     target_ws.update(range_name="A7:U7", values=headers_row7)
     target_ws.batch_clear(["A8:V3050"])
@@ -277,7 +277,6 @@ def main():
     )
     target_ws.update(range_name="V7", values=[[vcp_formula]], value_input_option="USER_ENTERED")
     print(f"Updated {len(stock_rows)} stocks with V column VCP Scanner!")
-
 
 if __name__ == "__main__":
     main()
