@@ -6,6 +6,69 @@ import requests
 import pandas as pd
 import gspread
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+
+VCP_CACHE_TAB = "VCP_Cache"
+
+def fetch_single_vcp_history(args):
+    sym, inst_key, access_token, from_str, to_str, cw_start_str, cm_start_str = args
+    host = "api" + "." + "upstox" + "." + "com"
+    encoded_key = inst_key.replace("|", "%7C")
+    url = f"https://{host}/v2/historical-candle/{encoded_key}/day/{to_str}/{from_str}"
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
+    try:
+        resp = requests.get(url, headers=headers, timeout=10)
+        if resp.status_code != 200:
+            return [sym, 0, 0, 0, 0]
+        candles = resp.json().get("data", {}).get("candles", [])
+        if not candles:
+            return [sym, 0, 0, 0, 0]
+        # Upstox candles are sorted newest first: [timestamp, open, high, low, close, volume, oi]
+        last_7 = candles[:7]
+        avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
+        avg_vol_7d = sum(float(c[5]) for c in last_7) / len(last_7) if last_7 else 0
+        w_lows = [float(c[3]) for c in candles if c[0][:10] >= cw_start_str and float(c[3]) > 0]
+        m_lows = [float(c[3]) for c in candles if c[0][:10] >= cm_start_str and float(c[3]) > 0]
+        week_low = min(w_lows) if w_lows else 0
+        month_low = min(m_lows) if m_lows else 0
+        return [sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2), round(week_low, 2), round(month_low, 2)]
+    except Exception:
+        return [sym, 0, 0, 0, 0]
+
+def get_vcp_history_map(spreadsheet, stocks_df, access_token):
+    ist_today = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).date()
+    today_str = ist_today.strftime("%Y-%m-%d")
+    try:
+        cache_ws = spreadsheet.worksheet(VCP_CACHE_TAB)
+    except gspread.exceptions.WorksheetNotFound:
+        cache_ws = spreadsheet.add_worksheet(title=VCP_CACHE_TAB, rows="3100", cols="6")
+    existing = cache_ws.get_all_values()
+    if len(existing) > 100 and existing[0][0] == today_str:
+        vcp_map = {}
+        for r in existing[1:]:
+            if len(r) >= 5:
+                try:
+                    vcp_map[r[0]] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]))
+                except ValueError:
+                    pass
+        return vcp_map
+
+    print("Fetching 1-month Upstox historical candles for VCP (runs once a day)...")
+    from_date = (ist_today - dt.timedelta(days=40)).strftime("%Y-%m-%d")
+    cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
+    cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
+    tasks = [
+        (row['trading_symbol'], row['instrument_key'], access_token, from_date, today_str, cw_start, cm_start)
+        for _, row in stocks_df.iterrows()
+    ]
+    with ThreadPoolExecutor(max_workers=20) as executor:
+        results = list(executor.map(fetch_single_vcp_history, tasks))
+
+    cache_rows = [[today_str, "Avg_Vol_7D", "Avg_Prc_7D", "Week_Low", "Month_Low"]] + results
+    cache_ws.clear()
+    cache_ws.update(range_name="A1", values=cache_rows)
+    return {r[0]: (r[1], r[2], r[3], r[4]) for r in results}
+
 
 TOKEN_SHEET_NAME = "Upstox_Option_Chain"
 TOKEN_TAB_NAME = "CurrentExp.Dec15"
@@ -183,6 +246,8 @@ def main():
     spreadsheet = client.open(NEW_SHEET_NAME)
     symbols_list = stocks_df['trading_symbol'].tolist()
     master_map = sync_master_tab(spreadsheet, symbols_list)
+    vcp_map = get_vcp_history_map(spreadsheet, stocks_df, access_token)
+
     ist_time = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).strftime("%I:%M:%S %p")
     row1_titles = ["Updated"]
     row2_values = [ist_time]
@@ -201,7 +266,8 @@ def main():
         "Treaded Vol.(Crs)", "Volume X",
         "Day Recovery %", "52W Low", "52W Low Rec %",
         "OPEN=LOW/HIGH", "SUPER STRONG",
-        "Prev High", "Prev Low", "Prev Close"
+        "Prev High", "Prev Low", "Prev Close",
+        "Master VCP & Recovery Scanner"
     ]]
 
     stock_rows = []
@@ -236,47 +302,42 @@ def main():
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "STRONG" if is_strong else "-"
 
+        # Master VCP & Recovery Scanner calculation (0 Formula)
+        avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low = vcp_map.get(sym, (0.0, 0.0, 0.0, 0.0))
+        cwl = min([x for x in (hist_w_low, low_p) if x > 0], default=ltp)
+        cml = min([x for x in (hist_m_low, low_p) if x > 0], default=ltp)
+        cw_rec = ((ltp - cwl) / cwl) * 100 if cwl > 0 else 0.0
+        cm_rec = ((ltp - cml) / cml) * 100 if cml > 0 else 0.0
+
+        if ltp <= 200 or chg_pct < 0 or avg_vol_7d <= 0 or avg_prc_7d <= 0:
+            vcp_sig = "⚪ CONS"
+        else:
+            vcp_vol_x = vol / avg_vol_7d
+            vcp_prc_x = ltp / avg_prc_7d
+            if vcp_vol_x >= 2.0 and vcp_prc_x >= 1.01:
+                vcp_sig = "🚀 BUY"
+            elif vcp_vol_x >= 1.5 and vcp_prc_x >= 1.005:
+                vcp_sig = "🟢 STRONG ACCU"
+            else:
+                vcp_sig = "⚪ CONS"
+
+        vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
+
         stock_rows.append([
             fno_type, sym, sector, ltp, open_p, high_p, low_p,
             chg_rs, chg_pct, vol, vol_avg, traded_vol_crs, vol_x, day_rec_pct,
             low_52w, rec_52w_pct, open_status, super_strong,
-            prev_high, prev_low, prev_close
+            prev_high, prev_low, prev_close, vcp_text
         ])
 
     stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:U7", values=headers_row7)
+    target_ws.update(range_name="A7:V7", values=headers_row7)
     target_ws.batch_clear(["A8:V3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-
-    vcp_formula = (
-        '=VSTACK("Master VCP & Recovery Scanner", MAP(B8:INDEX(B8:B, COUNTA(B8:B)), LAMBDA(s, '
-        'IF(s="", "", IFERROR(LET(ticker, "NSE:"&TRIM(s), ltp, GOOGLEFINANCE(ticker,"price"), '
-        'chg_pct, GOOGLEFINANCE(ticker,"changepct"), IF(OR(ltp<=200, chg_pct<0), '
-        '"⚪ CONS | W:" & TEXT(IFERROR(((ltp-IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""), '
-        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""),2))),2)), ltp))/'
-        'IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""), '
-        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""),2))),2)), ltp))*100, 0),"0.0") & '
-        '"% M:" & TEXT(IFERROR(((ltp-IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""), '
-        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""),2))),2)), ltp))/'
-        'IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""), '
-        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""),2))),2)), ltp))*100, 0),"0.0") & "%", '
-        'LET(d_vol, GOOGLEFINANCE(ticker,"volume",TODAY()-15,TODAY()+1), v_arr, CHOOSECOLS(FILTER(d_vol, ISNUMBER(CHOOSECOLS(d_vol, 2))), 2), '
-        'nv, ROWS(v_arr), cd_vol, INDEX(v_arr,nv), avg_vol, AVERAGE(CHOOSEROWS(v_arr, SEQUENCE(7,1,nv-7))), volX, cd_vol/avg_vol, '
-        'd_prc, GOOGLEFINANCE(ticker,"price",TODAY()-15,TODAY()+1), p_arr, CHOOSECOLS(FILTER(d_prc, ISNUMBER(CHOOSECOLS(d_prc, 2))), 2), '
-        'np, ROWS(p_arr), avg_prc, AVERAGE(CHOOSEROWS(p_arr, SEQUENCE(7,1,np-7))), prcX, ltp/avg_prc, '
-        'vcp_sig, IF(AND(volX>=2, prcX>=1.01), "🚀 BUY", IF(AND(volX>=1.5, prcX>=1.005), "🟢 STRONG ACCU", "⚪ CONS")), '
-        'cw_start, TODAY()-WEEKDAY(TODAY(),3), cm_start, DATE(YEAR(TODAY()),MONTH(TODAY()),1), '
-        'w_data, IFERROR(GOOGLEFINANCE(ticker,"low",cw_start,TODAY()+1),""), m_data, IFERROR(GOOGLEFINANCE(ticker,"low",cm_start,TODAY()+1),""), '
-        'cwl, IFERROR(MIN(CHOOSECOLS(FILTER(w_data, ISNUMBER(CHOOSECOLS(w_data,2))),2)), ltp), '
-        'cml, IFERROR(MIN(CHOOSECOLS(FILTER(m_data, ISNUMBER(CHOOSECOLS(m_data,2))),2)), ltp), '
-        'cw_rec, IF(cwl>0, ((ltp-cwl)/cwl)*100, 0), cm_rec, IF(cml>0, ((ltp-cml)/cml)*100, 0), '
-        'vcp_sig & " | W:" & TEXT(cw_rec,"0.0") & "% M:" & TEXT(cm_rec,"0.0") & "%"))), "")))))'
-    )
-    target_ws.update(range_name="V7", values=[[vcp_formula]], value_input_option="USER_ENTERED")
-    print(f"Updated {len(stock_rows)} stocks with V column VCP Scanner!")
+    print(f"Updated {len(stock_rows)} stocks with pure Python VCP Scanner!")
 
 if __name__ == "__main__":
     main()
