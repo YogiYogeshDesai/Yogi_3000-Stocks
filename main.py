@@ -245,12 +245,39 @@ def main():
 
     stock_rows.sort(key=lambda x: x[8], reverse=True)
 
-    target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
+        target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     target_ws.update(range_name="A7:U7", values=headers_row7)
     target_ws.batch_clear(["A8:V3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with 2.22 & 1509.57 formula!")
+
+    vcp_formula = (
+        '=VSTACK("Master VCP & Recovery Scanner", MAP(B8:INDEX(B8:B, COUNTA(B8:B)), LAMBDA(s, '
+        'IF(s="", "", IFERROR(LET(ticker, "NSE:"&TRIM(s), ltp, GOOGLEFINANCE(ticker,"price"), '
+        'chg_pct, GOOGLEFINANCE(ticker,"changepct"), IF(OR(ltp<=200, chg_pct<0), '
+        '"⚪ CONS | W:" & TEXT(IFERROR(((ltp-IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""), '
+        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""),2))),2)), ltp))/'
+        'IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""), '
+        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",TODAY()-15,TODAY()+1),""),2))),2)), ltp))*100, 0),"0.0") & '
+        '"% M:" & TEXT(IFERROR(((ltp-IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""), '
+        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""),2))),2)), ltp))/'
+        'IFERROR(MIN(CHOOSECOLS(FILTER(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""), '
+        'ISNUMBER(CHOOSECOLS(IFERROR(GOOGLEFINANCE(ticker,"low",DATE(YEAR(TODAY()),MONTH(TODAY()),1),TODAY()+1),""),2))),2)), ltp))*100, 0),"0.0") & "%", '
+        'LET(d_vol, GOOGLEFINANCE(ticker,"volume",TODAY()-15,TODAY()+1), v_arr, CHOOSECOLS(FILTER(d_vol, ISNUMBER(CHOOSECOLS(d_vol, 2))), 2), '
+        'nv, ROWS(v_arr), cd_vol, INDEX(v_arr,nv), avg_vol, AVERAGE(CHOOSEROWS(v_arr, SEQUENCE(7,1,nv-7))), volX, cd_vol/avg_vol, '
+        'd_prc, GOOGLEFINANCE(ticker,"price",TODAY()-15,TODAY()+1), p_arr, CHOOSECOLS(FILTER(d_prc, ISNUMBER(CHOOSECOLS(d_prc, 2))), 2), '
+        'np, ROWS(p_arr), avg_prc, AVERAGE(CHOOSEROWS(p_arr, SEQUENCE(7,1,np-7))), prcX, ltp/avg_prc, '
+        'vcp_sig, IF(AND(volX>=2, prcX>=1.01), "🚀 BUY", IF(AND(volX>=1.5, prcX>=1.005), "🟢 STRONG ACCU", "⚪ CONS")), '
+        'cw_start, TODAY()-WEEKDAY(TODAY(),3), cm_start, DATE(YEAR(TODAY()),MONTH(TODAY()),1), '
+        'w_data, IFERROR(GOOGLEFINANCE(ticker,"low",cw_start,TODAY()+1),""), m_data, IFERROR(GOOGLEFINANCE(ticker,"low",cm_start,TODAY()+1),""), '
+        'cwl, IFERROR(MIN(CHOOSECOLS(FILTER(w_data, ISNUMBER(CHOOSECOLS(w_data,2))),2)), ltp), '
+        'cml, IFERROR(MIN(CHOOSECOLS(FILTER(m_data, ISNUMBER(CHOOSECOLS(m_data,2))),2)), ltp), '
+        'cw_rec, IF(cwl>0, ((ltp-cwl)/cwl)*100, 0), cm_rec, IF(cml>0, ((ltp-cml)/cml)*100, 0), '
+        'vcp_sig & " | W:" & TEXT(cw_rec,"0.0") & "% M:" & TEXT(cm_rec,"0.0") & "%"))), "")))))'
+    )
+    target_ws.update(range_name="V7", values=[[vcp_formula]], value_input_option="USER_ENTERED")
+    print(f"Updated {len(stock_rows)} stocks with V column VCP Scanner!")
+
 
 if __name__ == "__main__":
     main()
