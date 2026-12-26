@@ -270,14 +270,15 @@ def main():
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
-    headers_row7 = [[
+        headers_row7 = [[
         "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low",
         "Change in Rs", "Change %", "Volume", "Volume Avg.",
         "Treaded Vol.(Crs)", "Volume X",
         "Day Recovery %", "52W Low", "52W Low Rec %",
         "OPEN=LOW/HIGH", "SUPER STRONG",
         "Prev High", "Prev Low", "Prev Close",
-        "Master VCP & Recovery Scanner"
+        "Master VCP & Recovery Scanner",
+        "Day Low Rec / Low", "Day High Drop / High"
     ]]
 
     stock_rows = []
@@ -312,7 +313,7 @@ def main():
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "STRONG" if is_strong else "-"
 
-        # Master VCP & Recovery Scanner calculation (0 Formula)
+        # Master VCP & Recovery Scanner
         avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low = vcp_map.get(sym, (0.0, 0.0, 0.0, 0.0))
         cwl = min([x for x in (hist_w_low, low_p) if x > 0], default=ltp)
         cml = min([x for x in (hist_m_low, low_p) if x > 0], default=ltp)
@@ -333,21 +334,28 @@ def main():
 
         vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
 
+        # W & X Columns: Day Low Rec / Low & Day High Drop / High
+        low_rec_pct = ((ltp - low_p) / low_p) * 100 if low_p > 0 else 0.0
+        high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
+        day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
+        day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
+
         stock_rows.append([
             fno_type, sym, sector, ltp, open_p, high_p, low_p,
             chg_rs, chg_pct, vol, vol_avg, traded_vol_crs, vol_x, day_rec_pct,
             low_52w, rec_52w_pct, open_status, super_strong,
-            prev_high, prev_low, prev_close, vcp_text
+            prev_high, prev_low, prev_close, vcp_text,
+            day_low_rec_str, day_high_drop_str
         ])
 
     stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:V7", values=headers_row7)
-    target_ws.batch_clear(["A8:V3050"])
+    target_ws.update(range_name="A7:X7", values=headers_row7)
+    target_ws.batch_clear(["A8:X3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with pure Python VCP Scanner!")
+    print(f"Updated {len(stock_rows)} stocks with W & X columns!")
 
 if __name__ == "__main__":
     main()
