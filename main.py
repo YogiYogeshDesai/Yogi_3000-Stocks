@@ -516,13 +516,14 @@ def main():
     smart_sort_formula = (
         '=LET(b5_val, IFERROR(VALUE(TRIM(B5)), 9), '
         'raw, FILTER(Z7:AO3050, AA7:AA3050<>""), '
-        'd, IF(b5_val=1, FILTER(raw, Z7:Z3050="FNO"), raw), '
+        'd, IF(b5_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
+        'IF(b5_val=1, SORT(d, 5, FALSE), '
         'IF(b5_val=4, SORT(d, MAP(CHOOSECOLS(d,4), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
         'IF(b5_val=10, LET(vc, CHOOSECOLS(d,10), sc, MAP(CHOOSECOLS(d,4), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
         'IF(b5_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
         'IF(b5_val=13, LET(s_col, CHOOSECOLS(d,13), SORT(d, MAP(s_col, LAMBDA(s, COUNTIF(s_col, s))), FALSE)), '
         'IF(b5_val=15, SORT(d, MAP(CHOOSECOLS(d,15), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
-        'SORT(d, b5_val, FALSE)))))))'
+        'SORT(d, b5_val, FALSE))))))))'
     )
     recov_ws.update(range_name="A7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
     print(f"Updated Day_Low_Recov with Smart Live Formula ({len(recov_rows)} stocks)!")
