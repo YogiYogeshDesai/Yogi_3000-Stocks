@@ -458,7 +458,7 @@ def main():
             tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
         ])
 
-    # નવી ટેબ: Day_Low_Recov (B1 થી શરૂ, A કોલમ ખાલી, B4 માં INDEX, Font Size 8)
+    # નવી ટેબ: Day_Low_Recov (Row 2 માં ભાવ+ફેરફાર, B5/B6 કંટ્રોલ, B7 હેડર, B8 થી ડેટા)
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -468,13 +468,21 @@ def main():
         recov_ws.resize(rows=3100, cols=45)
 
     try:
-        b5_val = recov_ws.acell("B5").value
-        sort_col_num = int(b5_val) if b5_val and str(b5_val).strip().isdigit() else 10
+        b6_val = recov_ws.acell("B6").value
+        sort_col_num = int(b6_val) if b6_val and str(b6_val).strip().isdigit() else 10
     except Exception:
         sort_col_num = 10
 
     if sort_col_num < 1 or sort_col_num > 13:
         sort_col_num = 10
+
+    # ઇન્ડેક્સ માટે Row 2 માં ફક્ત ભાવ અને રૂપિયાનો ફેરફાર (ટકા વગર)
+    recov_idx_vals = [ist_time]
+    for name, key in TOP_INDICES:
+        q_idx = all_quotes.get(key.replace("|", ":")) or {}
+        ltp_i = q_idx.get("last_price") or 0
+        diff_i = round(q_idx.get("net_change") or 0, 2)
+        recov_idx_vals.append(f"{ltp_i}\n{diff_i}")
 
     recov_headers = [[
         "FNO", "Symbol", "LTP", "Change (Rs)", "% Change",
@@ -512,32 +520,32 @@ def main():
             day_low_rec_s, rec_52w_str, detail_5d
         ])
 
-    # A કોલમ સંપૂર્ણ ખાલી રાખીને B1 થી બધું શરૂ કરવું
-    recov_ws.batch_clear(["A1:Q3050", "Z7:AQ3050"])
-    recov_ws.update(range_name="B1:P2", values=[row1_titles, row2_values])
-    recov_ws.update(range_name="B4", values=[["=INDEX(B6:N6, 1, B5)"]], value_input_option="USER_ENTERED")
-    recov_ws.update(range_name="B5", values=[[sort_col_num]])
-    recov_ws.update(range_name="B6:N6", values=recov_headers)
+    # Row 3 (ટકાવારી) ને અડ્યા વગર B1:P2 અને B5:N140 અપડેટ કરવું
+    recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
+    recov_ws.update(range_name="B1:P2", values=[row1_titles, recov_idx_vals])
+    recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
+    recov_ws.update(range_name="B6", values=[[sort_col_num]])
+    recov_ws.update(range_name="B7:N7", values=recov_headers)
 
-    recov_ws.update(range_name="Z7", values=recov_rows)
+    recov_ws.update(range_name="Z8", values=recov_rows)
 
     smart_sort_formula = (
-        '=LET(b5_val, IFERROR(VALUE(TRIM(B5)), 10), '
-        'raw, FILTER(Z7:AL3050, AA7:AA3050<>""), '
-        'd, IF(b5_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
-        's_d, IF(b5_val=1, SORT(d, 5, FALSE), '
-        'IF(b5_val=6, SORT(d, MAP(CHOOSECOLS(d,6), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
-        'IF(b5_val=7, LET(vc, CHOOSECOLS(d,7), sc, MAP(CHOOSECOLS(d,6), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
-        'IF(b5_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
-        'IF(b5_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
-        'SORT(d, b5_val, FALSE)))))), '
+        '=LET(b6_val, IFERROR(VALUE(TRIM(B6)), 10), '
+        'raw, FILTER(Z8:AL3050, AA8:AA3050<>""), '
+        'd, IF(b6_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
+        's_d, IF(b6_val=1, SORT(d, 5, FALSE), '
+        'IF(b6_val=6, SORT(d, MAP(CHOOSECOLS(d,6), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
+        'IF(b6_val=7, LET(vc, CHOOSECOLS(d,7), sc, MAP(CHOOSECOLS(d,6), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
+        'IF(b6_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
+        'IF(b6_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
+        'SORT(d, b6_val, FALSE)))))), '
         'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
     )
-    recov_ws.update(range_name="B7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
+    recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
 
-    # ફોન્ટ સાઇઝ 8 સેટ કરવો
     recov_ws.format("B1:P140", {"textFormat": {"fontSize": 8}})
-    print(f"Updated Day_Low_Recov starting from B1 with Font Size 8!")
+    print(f"Updated Day_Low_Recov with B8 start & split Index rows!")
 
 if __name__ == "__main__":
     main()
+
