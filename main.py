@@ -348,6 +348,10 @@ def main():
             day_low_rec_str, day_high_drop_str
         ])
 
+        if not stock_rows:
+        print("No live data received (Token expired or Market closed). Keeping old sheet data intact.")
+        return
+
     stock_rows.sort(key=lambda x: x[8], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
