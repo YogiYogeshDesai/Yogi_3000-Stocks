@@ -270,15 +270,13 @@ def main():
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
-        headers_row7 = [[
-        "FNO", "Symbol", "Sector", "Price", "Open", "High", "Low",
+            headers_row7 = [[
+        "FNO", "Symbol", "Price", "Open", "High", "Low",
         "Change in Rs", "Change %", "Volume", "Volume Avg.",
-        "Treaded Vol.(Crs)", "Volume X",
-        "Day Recovery %", "52W Low", "52W Low Rec %",
-        "OPEN=LOW/HIGH", "SUPER STRONG",
         "Prev High", "Prev Low", "Prev Close",
-        "Master VCP & Recovery Scanner",
-        "Day Low Rec / Low", "Day High Drop / High"
+        "Day Recovery %", "Day Low Rec / Low", "Day High Drop / High",
+        "Volume X", "OPEN=LOW/HIGH", "SUPER STRONG",
+        "Master VCP & Recovery Scanner", "Treaded Vol.(Crs)", "Sector"
     ]]
 
     stock_rows = []
@@ -304,7 +302,6 @@ def main():
         vol_avg = round(avg_vol_20d)
         traded_vol_crs = round((vol_avg * ltp) / 10000000, 2)
         vol_x = round(vol_avg / vol, 2) if vol > 0 else 0
-        rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
@@ -334,34 +331,33 @@ def main():
 
         vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
 
-        # W & X Columns: Day Low Rec / Low & Day High Drop / High
+        # Day Low Rec / Low & Day High Drop / High
         low_rec_pct = ((ltp - low_p) / low_p) * 100 if low_p > 0 else 0.0
         high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
         day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
         day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
 
         stock_rows.append([
-            fno_type, sym, sector, ltp, open_p, high_p, low_p,
-            chg_rs, chg_pct, vol, vol_avg, traded_vol_crs, vol_x, day_rec_pct,
-            low_52w, rec_52w_pct, open_status, super_strong,
-            prev_high, prev_low, prev_close, vcp_text,
-            day_low_rec_str, day_high_drop_str
+            fno_type, sym, ltp, open_p, high_p, low_p,
+            chg_rs, chg_pct, vol, vol_avg,
+            prev_high, prev_low, prev_close,
+            day_rec_pct, day_low_rec_str, day_high_drop_str,
+            vol_x, open_status, super_strong,
+            vcp_text, traded_vol_crs, sector
         ])
+
     if not stock_rows:
         print("No live data received (Token expired or Market closed). Keeping old sheet data intact.")
         return
 
-    stock_rows.sort(key=lambda x: x[8], reverse=True)
+    stock_rows.sort(key=lambda x: x[7], reverse=True)
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:X7", values=headers_row7)
+    target_ws.update(range_name="A7:V7", values=headers_row7)
     target_ws.batch_clear(["A8:X3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with W & X columns!")
+    print(f"Updated {len(stock_rows)} stocks with custom column order!")
 
 if __name__ == "__main__":
     main()
-
-
-       
