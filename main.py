@@ -458,8 +458,7 @@ def main():
             tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
         ])
 
-    # નવી ટેબ: Day_Low_Recov (તમારી જૂની શીટ જેવું સ્માર્ટ B5 ડાયનેમિક સોર્ટિંગ)
-    # નવી ટેબ: Day_Low_Recov (13 કોલમ, LTP > 500 અને ટોપ 125 સ્ટોક્સ)
+    # નવી ટેબ: Day_Low_Recov (B1 થી શરૂ, A કોલમ ખાલી, B4 માં INDEX, Font Size 8)
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -488,7 +487,6 @@ def main():
     recov_rows = []
     for r in stock_rows:
         fno_t, sym_t, ltp_t, open_t, high_s, low_s = r[0], r[1], r[2], r[3], r[4], r[5]
-        # ફક્ત Rs. > 500 વાળા સ્ટોક્સ જ લેવા
         if ltp_t <= 500:
             continue
 
@@ -514,12 +512,13 @@ def main():
             day_low_rec_s, rec_52w_str, detail_5d
         ])
 
-    recov_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    recov_ws.update(range_name="A4", values=[["=INDEX(A6:M6, 1, B5)"]], value_input_option="USER_ENTERED")
+    # A કોલમ સંપૂર્ણ ખાલી રાખીને B1 થી બધું શરૂ કરવું
+    recov_ws.batch_clear(["A1:Q3050", "Z7:AQ3050"])
+    recov_ws.update(range_name="B1:P2", values=[row1_titles, row2_values])
+    recov_ws.update(range_name="B4", values=[["=INDEX(B6:N6, 1, B5)"]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B5", values=[[sort_col_num]])
-    recov_ws.update(range_name="A6:Q6", values=[recov_headers[0] + ["", "", "", ""]])
+    recov_ws.update(range_name="B6:N6", values=recov_headers)
 
-    recov_ws.batch_clear(["A7:Q3050", "Z7:AQ3050"])
     recov_ws.update(range_name="Z7", values=recov_rows)
 
     smart_sort_formula = (
@@ -534,8 +533,11 @@ def main():
         'SORT(d, b5_val, FALSE)))))), '
         'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
     )
-    recov_ws.update(range_name="A7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
-    print(f"Updated Day_Low_Recov with 13 columns, LTP > 500 & top 125 stocks!")
+    recov_ws.update(range_name="B7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
+
+    # ફોન્ટ સાઇઝ 8 સેટ કરવો
+    recov_ws.format("B1:P140", {"textFormat": {"fontSize": 8}})
+    print(f"Updated Day_Low_Recov starting from B1 with Font Size 8!")
 
 if __name__ == "__main__":
     main()
