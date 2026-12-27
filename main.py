@@ -2,83 +2,12 @@ import os
 import json
 import gzip
 import io
+import time
 import requests
 import pandas as pd
 import gspread
-import time
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
-
-VCP_CACHE_TAB = "VCP_Cache"
-
-def fetch_single_vcp_history(args):
-    sym, inst_key, access_token, from_str, to_str, cw_start_str, cm_start_str, today_str = args
-    host = "api" + "." + "upstox" + "." + "com"
-    url = f"https://{host}/v2/historical-candle/{inst_key}/day/{to_str}/{from_str}"
-    headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
-    for attempt in range(3):
-        try:
-            time.sleep(0.12)
-            resp = requests.get(url, headers=headers, timeout=10)
-            if resp.status_code == 429:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            if resp.status_code != 200:
-                return [sym, 0, 0, 0, 0]
-            candles = resp.json().get("data", {}).get("candles", [])
-            if not candles:
-                return [sym, 0, 0, 0, 0]
-            past_candles = [c for c in candles if c[0][:10] < today_str]
-            last_7 = past_candles[:7] if len(past_candles) >= 7 else candles[:7]
-            avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
-            avg_vol_7d = sum(float(c[5]) for c in last_7) / len(last_7) if last_7 else 0
-            w_lows = [float(c[3]) for c in candles if c[0][:10] >= cw_start_str and float(c[3]) > 0]
-            m_lows = [float(c[3]) for c in candles if c[0][:10] >= cm_start_str and float(c[3]) > 0]
-            week_low = min(w_lows) if w_lows else 0
-            month_low = min(m_lows) if m_lows else 0
-            return [sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2), round(week_low, 2), round(month_low, 2)]
-        except Exception:
-            time.sleep(0.5)
-    return [sym, 0, 0, 0, 0]
-
-def get_vcp_history_map(spreadsheet, stocks_df, access_token):
-    ist_today = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).date()
-    today_str = ist_today.strftime("%Y-%m-%d")
-    try:
-        cache_ws = spreadsheet.worksheet(VCP_CACHE_TAB)
-    except gspread.exceptions.WorksheetNotFound:
-        cache_ws = spreadsheet.add_worksheet(title=VCP_CACHE_TAB, rows="3100", cols="6")
-    existing = cache_ws.get_all_values()
-    if len(existing) > 100 and existing[0][0] == today_str:
-        vcp_map = {}
-        for r in existing[1:]:
-            if len(r) >= 5:
-                try:
-                    if float(r[1]) > 0:
-                        vcp_map[r[0]] = (float(r[1]), float(r[2]), float(r[3]), float(r[4]))
-                except ValueError:
-                    pass
-        if len(vcp_map) > 500:
-            return vcp_map
-
-    print("Fetching Upstox historical candles for VCP (100% Upstox API)...")
-    from_date = (ist_today - dt.timedelta(days=40)).strftime("%Y-%m-%d")
-    cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
-    cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
-    tasks = [
-        (row['trading_symbol'], row['instrument_key'], access_token, from_date, today_str, cw_start, cm_start, today_str)
-        for _, row in stocks_df.iterrows()
-    ]
-    with ThreadPoolExecutor(max_workers=5) as executor:
-        results = list(executor.map(fetch_single_vcp_history, tasks))
-
-    valid_count = sum(1 for r in results if r[1] > 0)
-    print(f"Upstox VCP history loaded for {valid_count}/{len(results)} stocks.")
-    cache_rows = [[today_str, "Avg_Vol_7D", "Avg_Prc_7D", "Week_Low", "Month_Low"]] + results
-    cache_ws.clear()
-    cache_ws.update(range_name="A1", values=cache_rows)
-    return {r[0]: (r[1], r[2], r[3], r[4]) for r in results if r[1] > 0}
-
 
 TOKEN_SHEET_ID = "1kIKvEm7YGPdYwSH4aW6ozulQM0D1KwSjO9DNDz40jQY"
 TOKEN_TAB_NAME = "Config"
@@ -87,6 +16,7 @@ TOKEN_CELL = "B1"
 NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
+VCP_CACHE_TAB = "VCP_Cache"
 
 TEST_MODE = True
 TOP_INDICES = [
@@ -106,24 +36,6 @@ TOP_INDICES = [
     ("Nifty Fin Service", "NSE_INDEX|Nifty Fin Service")
 ]
 
-SECTOR_FILES = {
-    "BANK": "ind_niftybanklist.csv",
-    "IT": "ind_niftyitlist.csv",
-    "AUTO": "ind_niftyautolist.csv",
-    "METAL": "ind_niftymetallist.csv",
-    "PHARMA": "ind_niftypharmalist.csv",
-    "FMCG": "ind_niftyfmcglist.csv",
-    "ENERGY": "ind_niftyenergylist.csv",
-    "REALTY": "ind_niftyrealtylist.csv",
-    "MEDIA": "ind_niftymedialist.csv",
-    "PSU BANK": "ind_niftypsubanklist.csv",
-    "FIN SERVICE": "ind_niftyfinancelist.csv",
-    "INFRA": "ind_niftyinfralist.csv",
-    "PSE": "ind_niftypselist.csv",
-    "CHEMICALS": "ind_niftychemicalslist.csv",
-    "DEFENCE": "ind_niftyindiadefencelist.csv"
-}
-
 def is_market_open():
     if TEST_MODE:
         return True
@@ -139,6 +51,87 @@ def get_gspread_client():
     creds_dict = json.loads(creds_json, strict=False)
     return gspread.service_account_from_dict(creds_dict)
 
+def fetch_single_vcp_history(args):
+    sym, inst_key, access_token, from_str, to_str, cw_start_str, cm_start_str, today_str = args
+    host = "api" + "." + "upstox" + "." + "com"
+    url = f"https://{host}/v2/historical-candle/{inst_key}/day/{to_str}/{from_str}"
+    headers = {"Accept": "application/json", "Authorization": f"Bearer {access_token}"}
+    for attempt in range(3):
+        try:
+            time.sleep(0.12)
+            resp = requests.get(url, headers=headers, timeout=10)
+            if resp.status_code == 429:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            if resp.status_code != 200:
+                return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            candles = resp.json().get("data", {}).get("candles", [])
+            if not candles:
+                return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            past_candles = [c for c in candles if c[0][:10] < today_str]
+            last_7 = past_candles[:7] if len(past_candles) >= 7 else candles[:7]
+            avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
+            avg_vol_7d = sum(float(c[5]) for c in last_7) / len(last_7) if last_7 else 0
+            w_lows = [float(c[3]) for c in candles if c[0][:10] >= cw_start_str and float(c[3]) > 0]
+            m_lows = [float(c[3]) for c in candles if c[0][:10] >= cm_start_str and float(c[3]) > 0]
+            week_low = min(w_lows) if w_lows else 0
+            month_low = min(m_lows) if m_lows else 0
+            pdh = float(past_candles[0][2]) if len(past_candles) >= 1 else 0
+            p2dh = float(past_candles[1][2]) if len(past_candles) >= 2 else 0
+            p3dh = float(past_candles[2][2]) if len(past_candles) >= 3 else 0
+            pdl = float(past_candles[0][3]) if len(past_candles) >= 1 else 0
+            p2dl = float(past_candles[1][3]) if len(past_candles) >= 2 else 0
+            p3dl = float(past_candles[2][3]) if len(past_candles) >= 3 else 0
+            return [
+                sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2),
+                round(week_low, 2), round(month_low, 2),
+                pdh, p2dh, p3dh, pdl, p2dl, p3dl
+            ]
+        except Exception:
+            time.sleep(0.5)
+    return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+def get_vcp_history_map(spreadsheet, stocks_df, access_token):
+    ist_today = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).date()
+    today_str = ist_today.strftime("%Y-%m-%d")
+    try:
+        cache_ws = spreadsheet.worksheet(VCP_CACHE_TAB)
+    except gspread.exceptions.WorksheetNotFound:
+        cache_ws = spreadsheet.add_worksheet(title=VCP_CACHE_TAB, rows="3100", cols="12")
+    existing = cache_ws.get_all_values()
+    if len(existing) > 100 and len(existing[0]) >= 11 and existing[0][0] == today_str:
+        vcp_map = {}
+        for r in existing[1:]:
+            if len(r) >= 11:
+                try:
+                    if float(r[1]) > 0:
+                        vcp_map[r[0]] = tuple(float(x) for x in r[1:11])
+                except ValueError:
+                    pass
+        if len(vcp_map) > 500:
+            return vcp_map
+
+    print("Fetching Upstox historical candles for VCP & 3D High/Low...")
+    from_date = (ist_today - dt.timedelta(days=40)).strftime("%Y-%m-%d")
+    cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
+    cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
+    tasks = [
+        (row['trading_symbol'], row['instrument_key'], access_token, from_date, today_str, cw_start, cm_start, today_str)
+        for _, row in stocks_df.iterrows()
+    ]
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        results = list(executor.map(fetch_single_vcp_history, tasks))
+
+    valid_count = sum(1 for r in results if r[1] > 0)
+    print(f"Upstox history loaded for {valid_count}/{len(results)} stocks.")
+    cache_rows = [[
+        today_str, "Avg_Vol_7D", "Avg_Prc_7D", "Week_Low", "Month_Low",
+        "PDH", "P2DH", "P3DH", "PDL", "P2DL", "P3DL"
+    ]] + results
+    cache_ws.clear()
+    cache_ws.update(range_name="A1", values=cache_rows)
+    return {r[0]: tuple(r[1:11]) for r in results if r[1] > 0}
+
 def fetch_sector_map():
     sector_map = {}
     host = "scanner" + "." + "tradingview" + "." + "com"
@@ -147,8 +140,6 @@ def fetch_sector_map():
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Content-Type": "application/json"
     }
-    
-    # TradingView એકવારમાં 1000 સ્ટોક્સ આપે છે, એટલે 3 બેચ (0 થી 3000) ચલાવીશું
     for start in range(0, 3500, 1000):
         payload = {
             "filter": [{"left": "exchange", "operation": "equal", "right": "NSE"}],
@@ -172,10 +163,8 @@ def fetch_sector_map():
                         sector_map[sym] = sec
         except Exception as e:
             print(f"Sector batch {start} error: {e}")
-
     print(f"Loaded sectors for {len(sector_map)} NSE stocks.")
     return sector_map
-
 
 def get_nse_instruments():
     host = "assets" + "." + "upstox" + "." + "com"
@@ -243,6 +232,7 @@ def sync_master_tab(spreadsheet, symbols):
             except ValueError:
                 master_map[row[0]] = (0.0, 0.0, 0.0, 0.0, row[5] if len(row) >= 6 else "OTHER")
     return master_map
+
 def main():
     if not is_market_open():
         return
@@ -270,7 +260,7 @@ def main():
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
-        headers_row7 = [[
+    headers_row7 = [[
         "FNO", "Symbol", "Price", "Open", "High", "Low",
         "Change in Rs", "Change %", "Volume", "Volume Avg.",
         "Prev High", "Prev Low", "Prev Close",
@@ -310,8 +300,10 @@ def main():
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "STRONG" if is_strong else "-"
 
-        # Master VCP & Recovery Scanner
-        avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low = vcp_map.get(sym, (0.0, 0.0, 0.0, 0.0))
+        # Master VCP & 3D High/Low Data
+        v_data = vcp_map.get(sym, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+        avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low, pdh, p2dh, p3dh, pdl, p2dl, p3dl = v_data
+
         cwl = min([x for x in (hist_w_low, low_p) if x > 0], default=ltp)
         cml = min([x for x in (hist_m_low, low_p) if x > 0], default=ltp)
         cw_rec = ((ltp - cwl) / cwl) * 100 if cwl > 0 else 0.0
@@ -331,14 +323,23 @@ def main():
 
         vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
 
-        # Day Low Rec / Low & Day High Drop / High
+        # Daily High Data & Daily Low Data (E & F Columns)
+        pdh_ind = "🟢" if pdh > p2dh else "🔴"
+        p2dh_ind = "🟢" if p2dh > p3dh else "🔴"
+        high_str = f"((CDH{high_p:.2f},PDH {pdh:.2f},{pdh_ind}{p2dh:.2f},{p2dh_ind}{p3dh:.2f}))"
+
+        pdl_ind = "🟢" if pdl > p2dl else "🔴"
+        p2dl_ind = "🟢" if p2dl > p3dl else "🔴"
+        low_str = f"((CDL{low_p:.2f},PDL {pdl:.2f},{pdl_ind}{p2dl:.2f},{p2dl_ind}{p3dl:.2f}))"
+
+        # Day Low Rec / Low & Day High Drop / High (O & P Columns)
         low_rec_pct = ((ltp - low_p) / low_p) * 100 if low_p > 0 else 0.0
         high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
         day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
         day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
 
         stock_rows.append([
-            fno_type, sym, ltp, open_p, high_p, low_p,
+            fno_type, sym, ltp, open_p, high_str, low_str,
             chg_rs, chg_pct, vol, vol_avg,
             prev_high, prev_low, prev_close,
             day_rec_pct, day_low_rec_str, day_high_drop_str,
@@ -357,7 +358,7 @@ def main():
     target_ws.update(range_name="A7:V7", values=headers_row7)
     target_ws.batch_clear(["A8:X3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with custom column order!")
+    print(f"Updated {len(stock_rows)} stocks with 3D High/Low & Custom Columns!")
 
 if __name__ == "__main__":
     main()
