@@ -210,8 +210,9 @@ def get_nse_instruments():
     # નજીકની એક્સપાયરી વાળો Nifty Future શોધવો
     nf_df = df[
         (df['segment'] == 'NSE_FO') &
-        (df['underlying_symbol'] == 'NIFTY') &
-        (df['instrument_type'].isin(['FUT', 'FUTIDX']))
+        (df['instrument_type'].isin(['FUT', 'FUTIDX'])) &
+        (df['trading_symbol'].str.startswith('NIFTY')) &
+        (~df['trading_symbol'].str.startswith(('NIFTYNXT', 'NIFTYIT', 'NIFTYMID', 'NIFTYSML')))
     ].sort_values('expiry')
     nifty_fut_key = nf_df.iloc[0]['instrument_key'] if not nf_df.empty else "NSE_INDEX|Nifty 50"
     nifty_fut_sym = nf_df.iloc[0]['trading_symbol'] if not nf_df.empty else "NIFTY"
