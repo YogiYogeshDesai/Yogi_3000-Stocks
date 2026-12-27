@@ -449,11 +449,12 @@ def main():
 
     nifty_spot = get_idx_tuple("NIFTY", "NSE_INDEX|Nifty 50")
     nifty_fut = get_idx_tuple("Nifty Future", nifty_fut_key, nifty_fut_sym)
+    nifty_bank = get_idx_tuple("Nifty Bank", "NSE_INDEX|Nifty Bank")
 
-    other_idx = [get_idx_tuple(name, key) for name, key in TOP_INDICES if name != "NIFTY"]
+    other_idx = [get_idx_tuple(name, key) for name, key in TOP_INDICES if name not in ("NIFTY", "Nifty Bank")]
     pos_idx = sorted([x for x in other_idx if x[3] >= 0], key=lambda x: x[3], reverse=True)
     neg_idx = sorted([x for x in other_idx if x[3] < 0], key=lambda x: x[3])
-    final_idx = [nifty_spot, nifty_fut] + pos_idx + neg_idx
+    final_idx = [nifty_spot, nifty_fut, nifty_bank] + pos_idx + neg_idx
 
     recov_idx_names = ["Updated"] + [x[0] for x in final_idx]
     recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in final_idx]
