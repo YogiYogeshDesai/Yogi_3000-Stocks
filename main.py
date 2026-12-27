@@ -80,8 +80,8 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
     return {r[0]: (r[1], r[2], r[3], r[4]) for r in results if r[1] > 0}
 
 
-TOKEN_SHEET_NAME = "Upstox_Option_Chain"
-TOKEN_TAB_NAME = "CurrentExp.Dec15"
+TOKEN_SHEET_ID = "1kIKvEm7YGPdYwSH4aW6ozulQM0D1KwSjO9DNDz40jQY"
+TOKEN_TAB_NAME = "Config"
 TOKEN_CELL = "B1"
 
 NEW_SHEET_NAME = "Yogi_3000_Screener"
@@ -247,7 +247,7 @@ def main():
     if not is_market_open():
         return
     client = get_gspread_client()
-    token_sheet = client.open(TOKEN_SHEET_NAME).worksheet(TOKEN_TAB_NAME)
+    token_sheet = client.open_by_key(TOKEN_SHEET_ID).worksheet(TOKEN_TAB_NAME)
     access_token = token_sheet.acell(TOKEN_CELL).value.strip()
     stocks_df = get_nse_instruments()
     stock_keys = stocks_df['instrument_key'].tolist()
