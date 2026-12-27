@@ -296,7 +296,8 @@ def main():
         "Day Recovery %", "Day Low Rec / Low", "Day High Drop / High",
         "Volume X", "OPEN=LOW/HIGH", "SUPER STRONG",
         "Master VCP & Recovery Scanner", "Treaded Vol.(Crs)", "Sector",
-        "Weekly Stock Data & Signal", "Monthly Stock Data"
+        "Weekly Stock Data & Signal", "Monthly Stock Data",
+        "LOW TO RECOVER", "52W LOW TO RECOVER"
     ]]
 
     stock_rows = []
@@ -322,6 +323,7 @@ def main():
         vol_avg = round(avg_vol_20d)
         traded_vol_crs = round((vol_avg * ltp) / 10000000, 2)
         vol_x = round(vol_avg / vol, 2) if vol > 0 else 0
+        rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
             open_status = "OPEN = LOW"
@@ -367,8 +369,8 @@ def main():
         vol_ind = "🟢 " if vol > pdv else "🔴 "
         day_vol_str = f"(CDV:{vol_ind}{int(vol):,} | PDV:{int(pdv):,})"
 
-        # Day Low Rec / Low & Day High Drop / High (O & P)
-        low_rec_pct = ((ltp - low_p) / low_p) * 100 if low_p > 0 else 0.0
+        # Day Low Rec / Low, Day High Drop / High & LOW TO RECOVER
+        low_rec_pct = round(((ltp - low_p) / low_p) * 100, 2) if low_p > 0 else 0.0
         high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
         day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
         day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
@@ -395,7 +397,7 @@ def main():
             day_rec_pct, day_low_rec_str, day_high_drop_str,
             vol_x, open_status, super_strong,
             vcp_text, traded_vol_crs, sector,
-            weekly_str, monthly_str
+            weekly_str, monthly_str, low_rec_pct, rec_52w_pct
         ])
 
     if not stock_rows:
@@ -406,10 +408,10 @@ def main():
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:X7", values=headers_row7)
-    target_ws.batch_clear(["A8:X3050"])
+    target_ws.update(range_name="A7:Z7", values=headers_row7)
+    target_ws.batch_clear(["A8:AA3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with Weekly, Monthly & Day Volume Data!")
+    print(f"Updated {len(stock_rows)} stocks with 52W LOW TO RECOVER column!")
 
 if __name__ == "__main__":
     main()
