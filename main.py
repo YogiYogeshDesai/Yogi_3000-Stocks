@@ -512,7 +512,8 @@ def main():
     recov_ws.update(range_name="B5", values=[[sort_col_num]])
     recov_ws.update(range_name="A6:P6", values=recov_headers)
 
-    recov_ws.batch_clear(["Z7:AP3050"])
+    # જૂનો A7:P3050 ડેટા સાફ કરીને Z7:AO3050 માં Raw ડેટા મૂકવો જેથી A7 ફોર્મ્યુલા #REF! ન આપે
+    recov_ws.batch_clear(["A7:P3050", "Z7:AP3050"])
     recov_ws.update(range_name="Z7", values=recov_rows)
 
     smart_sort_formula = (
@@ -532,3 +533,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
