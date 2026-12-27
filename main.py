@@ -493,6 +493,9 @@ def main():
 
     recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
     recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
+    hex_url = "https://" + "desk.hexadelta.in" + "/chart-workspace?symbol="
+    b4_link = f'=HYPERLINK("{hex_url}"&D1, "CLICK HERE")'
+    recov_ws.update(range_name="B4", values=[[b4_link]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B6", values=[[sort_col_num]])
     recov_ws.update(range_name="B7:N7", values=recov_headers)
