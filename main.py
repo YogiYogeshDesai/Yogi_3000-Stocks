@@ -462,7 +462,10 @@ def main():
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
-        recov_ws = spreadsheet.add_worksheet(title=RECOV_TAB, rows="3100", cols="18")
+        recov_ws = spreadsheet.add_worksheet(title=RECOV_TAB, rows="3100", cols="45")
+
+    if recov_ws.col_count < 45:
+        recov_ws.resize(rows=3100, cols=45)
 
     try:
         b5_val = recov_ws.acell("B5").value
@@ -509,7 +512,6 @@ def main():
     recov_ws.update(range_name="B5", values=[[sort_col_num]])
     recov_ws.update(range_name="A6:P6", values=recov_headers)
 
-    # Z7:AO3050 માં Raw ડેટા સેવ કરવો (A7:P3050 ને batch_clear નથી કરવાનું જેથી ફોર્મ્યુલા સલામત રહે!)
     recov_ws.batch_clear(["Z7:AP3050"])
     recov_ws.update(range_name="Z7", values=recov_rows)
 
@@ -530,4 +532,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
