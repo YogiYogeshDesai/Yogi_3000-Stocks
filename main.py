@@ -64,10 +64,10 @@ def fetch_single_vcp_history(args):
                 time.sleep(1.5 * (attempt + 1))
                 continue
             if resp.status_code != 200:
-                return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                return [sym] + [0] * 17
             candles = resp.json().get("data", {}).get("candles", [])
             if not candles:
-                return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                return [sym] + [0] * 17
             past_candles = [c for c in candles if c[0][:10] < today_str]
             last_7 = past_candles[:7] if len(past_candles) >= 7 else candles[:7]
             avg_prc_7d = sum(float(c[4]) for c in last_7) / len(last_7) if last_7 else 0
@@ -82,14 +82,42 @@ def fetch_single_vcp_history(args):
             pdl = float(past_candles[0][3]) if len(past_candles) >= 1 else 0
             p2dl = float(past_candles[1][3]) if len(past_candles) >= 2 else 0
             p3dl = float(past_candles[2][3]) if len(past_candles) >= 3 else 0
+            pdv = float(past_candles[0][5]) if len(past_candles) >= 1 else 0
+
+            # Past 3 Weeks Low (PWL, P2WL, P3WL)
+            cw_dt = dt.date.fromisoformat(cw_start_str)
+            pw_s = (cw_dt - dt.timedelta(days=7)).strftime("%Y-%m-%d")
+            p2w_s = (cw_dt - dt.timedelta(days=14)).strftime("%Y-%m-%d")
+            p3w_s = (cw_dt - dt.timedelta(days=21)).strftime("%Y-%m-%d")
+            pw_l = [float(c[3]) for c in candles if pw_s <= c[0][:10] < cw_start_str and float(c[3]) > 0]
+            p2w_l = [float(c[3]) for c in candles if p2w_s <= c[0][:10] < pw_s and float(c[3]) > 0]
+            p3w_l = [float(c[3]) for c in candles if p3w_s <= c[0][:10] < p2w_s and float(c[3]) > 0]
+            pwl = min(pw_l) if pw_l else 0
+            p2wl = min(p2w_l) if p2w_l else 0
+            p3wl = min(p3w_l) if p3w_l else 0
+
+            # Past 3 Months Low (PML, P2ML, P3ML)
+            cm_dt = dt.date.fromisoformat(cm_start_str)
+            pm_dt = (cm_dt - dt.timedelta(days=1)).replace(day=1)
+            p2m_dt = (pm_dt - dt.timedelta(days=1)).replace(day=1)
+            p3m_dt = (p2m_dt - dt.timedelta(days=1)).replace(day=1)
+            pm_s, p2m_s, p3m_s = pm_dt.strftime("%Y-%m-%d"), p2m_dt.strftime("%Y-%m-%d"), p3m_dt.strftime("%Y-%m-%d")
+            pm_l = [float(c[3]) for c in candles if pm_s <= c[0][:10] < cm_start_str and float(c[3]) > 0]
+            p2m_l = [float(c[3]) for c in candles if p2m_s <= c[0][:10] < pm_s and float(c[3]) > 0]
+            p3m_l = [float(c[3]) for c in candles if p3m_s <= c[0][:10] < p2m_s and float(c[3]) > 0]
+            pml = min(pm_l) if pm_l else 0
+            p2ml = min(p2m_l) if p2m_l else 0
+            p3ml = min(p3m_l) if p3m_l else 0
+
             return [
                 sym, round(avg_vol_7d, 2), round(avg_prc_7d, 2),
                 round(week_low, 2), round(month_low, 2),
-                pdh, p2dh, p3dh, pdl, p2dl, p3dl
+                pdh, p2dh, p3dh, pdl, p2dl, p3dl,
+                pdv, pwl, p2wl, p3wl, pml, p2ml, p3ml
             ]
         except Exception:
             time.sleep(0.5)
-    return [sym, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    return [sym] + [0] * 17
 
 def get_vcp_history_map(spreadsheet, stocks_df, access_token):
     ist_today = (dt.datetime.utcnow() + dt.timedelta(hours=5, minutes=30)).date()
@@ -97,22 +125,22 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
     try:
         cache_ws = spreadsheet.worksheet(VCP_CACHE_TAB)
     except gspread.exceptions.WorksheetNotFound:
-        cache_ws = spreadsheet.add_worksheet(title=VCP_CACHE_TAB, rows="3100", cols="12")
+        cache_ws = spreadsheet.add_worksheet(title=VCP_CACHE_TAB, rows="3100", cols="20")
     existing = cache_ws.get_all_values()
-    if len(existing) > 100 and len(existing[0]) >= 11 and existing[0][0] == today_str:
+    if len(existing) > 100 and len(existing[0]) >= 18 and existing[0][0] == today_str:
         vcp_map = {}
         for r in existing[1:]:
-            if len(r) >= 11:
+            if len(r) >= 18:
                 try:
                     if float(r[1]) > 0:
-                        vcp_map[r[0]] = tuple(float(x) for x in r[1:11])
+                        vcp_map[r[0]] = tuple(float(x) for x in r[1:18])
                 except ValueError:
                     pass
         if len(vcp_map) > 500:
             return vcp_map
 
-    print("Fetching Upstox historical candles for VCP & 3D High/Low...")
-    from_date = (ist_today - dt.timedelta(days=40)).strftime("%Y-%m-%d")
+    print("Fetching 4-month Upstox historical candles for VCP, 3D, Weekly & Monthly...")
+    from_date = (ist_today - dt.timedelta(days=130)).strftime("%Y-%m-%d")
     cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
     cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
     tasks = [
@@ -126,11 +154,12 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
     print(f"Upstox history loaded for {valid_count}/{len(results)} stocks.")
     cache_rows = [[
         today_str, "Avg_Vol_7D", "Avg_Prc_7D", "Week_Low", "Month_Low",
-        "PDH", "P2DH", "P3DH", "PDL", "P2DL", "P3DL"
+        "PDH", "P2DH", "P3DH", "PDL", "P2DL", "P3DL",
+        "PDV", "PWL", "P2WL", "P3WL", "PML", "P2ML", "P3ML"
     ]] + results
     cache_ws.clear()
     cache_ws.update(range_name="A1", values=cache_rows)
-    return {r[0]: tuple(r[1:11]) for r in results if r[1] > 0}
+    return {r[0]: tuple(r[1:18]) for r in results if r[1] > 0}
 
 def fetch_sector_map():
     sector_map = {}
@@ -262,11 +291,12 @@ def main():
 
     headers_row7 = [[
         "FNO", "Symbol", "Price", "Open", "High", "Low",
-        "Change in Rs", "Change %", "Volume", "Volume Avg.",
+        "Change in Rs", "Change %", "Day Volume", "Volume Avg.",
         "Prev High", "Prev Low", "Prev Close",
         "Day Recovery %", "Day Low Rec / Low", "Day High Drop / High",
         "Volume X", "OPEN=LOW/HIGH", "SUPER STRONG",
-        "Master VCP & Recovery Scanner", "Treaded Vol.(Crs)", "Sector"
+        "Master VCP & Recovery Scanner", "Treaded Vol.(Crs)", "Sector",
+        "Weekly Stock Data & Signal", "Monthly Stock Data"
     ]]
 
     stock_rows = []
@@ -300,9 +330,10 @@ def main():
         is_strong = (chg_pct >= 3.0 and day_rec_pct >= 85 and (vol_x >= 1.5 or vol_x == 0))
         super_strong = "STRONG" if is_strong else "-"
 
-        # Master VCP & 3D High/Low Data
-        v_data = vcp_map.get(sym, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-        avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low, pdh, p2dh, p3dh, pdl, p2dl, p3dl = v_data
+        v_data = vcp_map.get(sym, tuple([0.0] * 17))
+        (avg_vol_7d, avg_prc_7d, hist_w_low, hist_m_low,
+         pdh, p2dh, p3dh, pdl, p2dl, p3dl,
+         pdv, pwl, p2wl, p3wl, pml, p2ml, p3ml) = v_data
 
         cwl = min([x for x in (hist_w_low, low_p) if x > 0], default=ltp)
         cml = min([x for x in (hist_m_low, low_p) if x > 0], default=ltp)
@@ -323,7 +354,7 @@ def main():
 
         vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
 
-        # Daily High Data & Daily Low Data (E & F Columns)
+        # Daily High & Low Data (E & F)
         pdh_ind = "🟢" if pdh > p2dh else "🔴"
         p2dh_ind = "🟢" if p2dh > p3dh else "🔴"
         high_str = f"((CDH{high_p:.2f},PDH {pdh:.2f},{pdh_ind}{p2dh:.2f},{p2dh_ind}{p3dh:.2f}))"
@@ -332,19 +363,39 @@ def main():
         p2dl_ind = "🟢" if p2dl > p3dl else "🔴"
         low_str = f"((CDL{low_p:.2f},PDL {pdl:.2f},{pdl_ind}{p2dl:.2f},{p2dl_ind}{p3dl:.2f}))"
 
-        # Day Low Rec / Low & Day High Drop / High (O & P Columns)
+        # Day Volume Comparison (Column I)
+        vol_ind = "🟢 " if vol > pdv else "🔴 "
+        day_vol_str = f"(CDV:{vol_ind}{int(vol):,} | PDV:{int(pdv):,})"
+
+        # Day Low Rec / Low & Day High Drop / High (O & P)
         low_rec_pct = ((ltp - low_p) / low_p) * 100 if low_p > 0 else 0.0
         high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
         day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
         day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
 
+        # Weekly Stock Data & Signal (Column W)
+        pwl_ind = "🟢" if pwl > p2wl else "🔴"
+        p2wl_ind = "🟢" if p2wl > p3wl else "🔴"
+        w_alert = " 🚨 BREAKOUT-DOWN" if (pwl > 0 and ltp < pwl) else ""
+        w_sig = " [BUY]" if (pwl > p2wl and p2wl > p3wl) else (" [HOLD]" if pwl > p2wl else " [SELL]")
+        weekly_str = f"((CWL{cwl:.2f},PWL {pwl:.2f},{pwl_ind}{p2wl:.2f},{p2wl_ind}{p3wl:.2f})){w_alert}{w_sig}"
+
+        # Monthly Stock Data (Column X)
+        pml_ind = ("🟢" if pml > p2ml else "🔴") if (pml > 0 and p2ml > 0) else "⚠️"
+        p2ml_ind = ("🟢" if p2ml > p3ml else "🔴") if (p2ml > 0 and p3ml > 0) else "⚠️"
+        pml_txt = f"{pml:.2f}" if pml > 0 else "N/A"
+        p2ml_txt = f"{p2ml:.2f}" if p2ml > 0 else "N/A"
+        p3ml_txt = f"{p3ml:.2f}" if p3ml > 0 else "N/A"
+        monthly_str = f"((CML{cml:.2f},PML {pml_txt},{pml_ind}{p2ml_txt},{p2ml_ind}{p3ml_txt}))"
+
         stock_rows.append([
             fno_type, sym, ltp, open_p, high_str, low_str,
-            chg_rs, chg_pct, vol, vol_avg,
+            chg_rs, chg_pct, day_vol_str, vol_avg,
             prev_high, prev_low, prev_close,
             day_rec_pct, day_low_rec_str, day_high_drop_str,
             vol_x, open_status, super_strong,
-            vcp_text, traded_vol_crs, sector
+            vcp_text, traded_vol_crs, sector,
+            weekly_str, monthly_str
         ])
 
     if not stock_rows:
@@ -355,10 +406,10 @@ def main():
 
     target_ws = spreadsheet.worksheet(DASHBOARD_TAB)
     target_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    target_ws.update(range_name="A7:V7", values=headers_row7)
+    target_ws.update(range_name="A7:X7", values=headers_row7)
     target_ws.batch_clear(["A8:X3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with 3D High/Low & Custom Columns!")
+    print(f"Updated {len(stock_rows)} stocks with Weekly, Monthly & Day Volume Data!")
 
 if __name__ == "__main__":
     main()
