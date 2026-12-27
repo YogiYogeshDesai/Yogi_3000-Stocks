@@ -209,7 +209,12 @@ def get_nse_instruments():
     eq_df = eq_df[~eq_df['name'].str.contains('ETF|FUND|INDEX', case=False, na=False)]
     fno_symbols = set(df[df['segment'] == 'NSE_FO']['underlying_symbol'].dropna().unique())
     eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "")
-    return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000)
+
+    # નજીકની એક્સપાયરી વાળો Nifty Future શોધવો
+    nf_df = df[(df['segment'] == 'NSE_FO') & (df['underlying_symbol'] == 'NIFTY') & (df['instrument_type'].isin(['FUT', 'FUTIDX']))].sort_values('expiry')
+    nifty_fut_key = nf_df.iloc[0]['instrument_key'] if not nf_df.empty else "NSE_INDEX|Nifty 50"
+
+    return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000), nifty_fut_key
 
 def fetch_market_quotes(instrument_keys, access_token):
     headers = {
@@ -269,9 +274,9 @@ def main():
     client = get_gspread_client()
     token_sheet = client.open_by_key(TOKEN_SHEET_ID).worksheet(TOKEN_TAB_NAME)
     access_token = token_sheet.acell(TOKEN_CELL).value.strip()
-    stocks_df = get_nse_instruments()
+    stocks_df, nifty_fut_key = get_nse_instruments()
     stock_keys = stocks_df['instrument_key'].tolist()
-    index_keys = [k for _, k in TOP_INDICES]
+    index_keys = [k for _, k in TOP_INDICES] + [nifty_fut_key]
     all_quotes = fetch_market_quotes(index_keys + stock_keys, access_token)
     spreadsheet = client.open(NEW_SHEET_NAME)
     symbols_list = stocks_df['trading_symbol'].tolist()
@@ -542,10 +547,37 @@ def main():
     recov_idx_pcts = [""] + [f"({x[3]}%)" for x in sorted_idx]
 
     recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-    recov_ws.update(range_name="B1:P3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
-    recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
-    recov_ws.update(range_name="B6", values=[[sort_col_num]])
-    recov_ws.update(range_name="B7:N7", values=recov_headers)
+    # Helper function to get index quote
+    def get_idx_tuple(label, ikey):
+        q_i = all_quotes.get(ikey.replace("|", ":")) or {}
+        if not q_i:
+            for k_resp, v_resp in all_quotes.items():
+                if ikey.split("|")[-1] in k_resp:
+                    q_i = v_resp
+                    break
+        ltp_i = q_i.get("last_price") or 0
+        diff_i = round(q_i.get("net_change") or 0, 2)
+        prev_c_i = ltp_i - diff_i
+        chg_i = round((diff_i / prev_c_i) * 100, 2) if prev_c_i > 0 else 0
+        return (label, ltp_i, diff_i, chg_i)
+
+    # C = NIFTY, D = Nifty Future ફિક્સ
+    nifty_spot = get_idx_tuple("NIFTY", "NSE_INDEX|Nifty 50")
+    nifty_fut = get_idx_tuple("Nifty Future", nifty_fut_key)
+
+    # બાકીના 13 ઇન્ડેક્સ Up/Down મુજબ સોર્ટ કરવા
+    other_idx = [get_idx_tuple(name, key) for name, key in TOP_INDICES if name != "NIFTY"]
+    pos_idx = sorted([x for x in other_idx if x[3] >= 0], key=lambda x: x[3], reverse=True)
+    neg_idx = sorted([x for x in other_idx if x[3] < 0], key=lambda x: x[3])
+    final_idx = [nifty_spot, nifty_fut] + pos_idx + neg_idx
+
+    recov_idx_names = ["Updated"] + [x[0] for x in final_idx]
+    recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in final_idx]
+    recov_idx_pcts = [""] + [f"({x[3]}%)" for x in final_idx]
+
+    recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
+    recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
+
 
     recov_ws.update(range_name="Z8", values=recov_rows)
 
