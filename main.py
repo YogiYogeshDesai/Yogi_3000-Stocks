@@ -85,7 +85,6 @@ def fetch_single_vcp_history(args):
             p3dl = float(past_candles[2][3]) if len(past_candles) >= 3 else 0
             pdv = float(past_candles[0][5]) if len(past_candles) >= 1 else 0
 
-            # Past 3 Weeks Low (PWL, P2WL, P3WL)
             cw_dt = dt.date.fromisoformat(cw_start_str)
             pw_s = (cw_dt - dt.timedelta(days=7)).strftime("%Y-%m-%d")
             p2w_s = (cw_dt - dt.timedelta(days=14)).strftime("%Y-%m-%d")
@@ -97,7 +96,6 @@ def fetch_single_vcp_history(args):
             p2wl = min(p2w_l) if p2w_l else 0
             p3wl = min(p3w_l) if p3w_l else 0
 
-            # Past 3 Months Low (PML, P2ML, P3ML)
             cm_dt = dt.date.fromisoformat(cm_start_str)
             pm_dt = (cm_dt - dt.timedelta(days=1)).replace(day=1)
             p2m_dt = (pm_dt - dt.timedelta(days=1)).replace(day=1)
@@ -140,7 +138,7 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
         if len(vcp_map) > 500:
             return vcp_map
 
-    print("Fetching 4-month Upstox historical candles for VCP, 3D, Weekly & Monthly...")
+    print("Fetching 4-month Upstox historical candles...")
     from_date = (ist_today - dt.timedelta(days=130)).strftime("%Y-%m-%d")
     cw_start = (ist_today - dt.timedelta(days=ist_today.weekday())).strftime("%Y-%m-%d")
     cm_start = ist_today.replace(day=1).strftime("%Y-%m-%d")
@@ -161,7 +159,6 @@ def get_vcp_history_map(spreadsheet, stocks_df, access_token):
     cache_ws.clear()
     cache_ws.update(range_name="A1", values=cache_rows)
     return {r[0]: tuple(r[1:18]) for r in results if r[1] > 0}
-
 def fetch_sector_map():
     sector_map = {}
     host = "scanner" + "." + "tradingview" + "." + "com"
@@ -211,10 +208,15 @@ def get_nse_instruments():
     eq_df['FNO'] = eq_df['trading_symbol'].apply(lambda x: "FNO" if x in fno_symbols else "")
 
     # નજીકની એક્સપાયરી વાળો Nifty Future શોધવો
-    nf_df = df[(df['segment'] == 'NSE_FO') & (df['underlying_symbol'] == 'NIFTY') & (df['instrument_type'].isin(['FUT', 'FUTIDX']))].sort_values('expiry')
+    nf_df = df[
+        (df['segment'] == 'NSE_FO') &
+        (df['underlying_symbol'] == 'NIFTY') &
+        (df['instrument_type'].isin(['FUT', 'FUTIDX']))
+    ].sort_values('expiry')
     nifty_fut_key = nf_df.iloc[0]['instrument_key'] if not nf_df.empty else "NSE_INDEX|Nifty 50"
+    nifty_fut_sym = nf_df.iloc[0]['trading_symbol'] if not nf_df.empty else "NIFTY"
 
-    return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000), nifty_fut_key
+    return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000), nifty_fut_key, nifty_fut_sym
 
 def fetch_market_quotes(instrument_keys, access_token):
     headers = {
@@ -274,7 +276,7 @@ def main():
     client = get_gspread_client()
     token_sheet = client.open_by_key(TOKEN_SHEET_ID).worksheet(TOKEN_TAB_NAME)
     access_token = token_sheet.acell(TOKEN_CELL).value.strip()
-    stocks_df, nifty_fut_key = get_nse_instruments()
+    stocks_df, nifty_fut_key, nifty_fut_sym = get_nse_instruments()
     stock_keys = stocks_df['instrument_key'].tolist()
     index_keys = [k for _, k in TOP_INDICES] + [nifty_fut_key]
     all_quotes = fetch_market_quotes(index_keys + stock_keys, access_token)
@@ -362,7 +364,6 @@ def main():
 
         vcp_text = f"{vcp_sig} | W:{cw_rec:.1f}% M:{cm_rec:.1f}%"
 
-        # Daily High & Low Data (E & F)
         pdh_ind = "🟢" if pdh > p2dh else "🔴"
         p2dh_ind = "🟢" if p2dh > p3dh else "🔴"
         high_str = f"((CDH{high_p:.2f},PDH {pdh:.2f},{pdh_ind}{p2dh:.2f},{p2dh_ind}{p3dh:.2f}))"
@@ -371,24 +372,20 @@ def main():
         p2dl_ind = "🟢" if p2dl > p3dl else "🔴"
         low_str = f"((CDL{low_p:.2f},PDL {pdl:.2f},{pdl_ind}{p2dl:.2f},{p2dl_ind}{p3dl:.2f}))"
 
-        # Day Volume Comparison (Column I)
         vol_ind = "🟢 " if vol > pdv else "🔴 "
         day_vol_str = f"(CDV:{vol_ind}{int(vol):,} | PDV:{int(pdv):,})"
 
-        # Day Low Rec / Low, Day High Drop / High & LOW TO RECOVER
         low_rec_pct = round(((ltp - low_p) / low_p) * 100, 2) if low_p > 0 else 0.0
         high_drop_pct = ((high_p - ltp) / high_p) * 100 if high_p > 0 else 0.0
         day_low_rec_str = f"{low_rec_pct:.2f}% /(L {low_p:.2f})"
         day_high_drop_str = f"{high_drop_pct:.2f}% /(H {high_p:.2f})"
 
-        # Weekly Stock Data & Signal (Column W)
         pwl_ind = "🟢" if pwl > p2wl else "🔴"
         p2wl_ind = "🟢" if p2wl > p3wl else "🔴"
         w_alert = " 🚨 BREAKOUT-DOWN" if (pwl > 0 and ltp < pwl) else ""
         w_sig = " [BUY]" if (pwl > p2wl and p2wl > p3wl) else (" [HOLD]" if pwl > p2wl else " [SELL]")
         weekly_str = f"((CWL{cwl:.2f},PWL {pwl:.2f},{pwl_ind}{p2wl:.2f},{p2wl_ind}{p3wl:.2f})){w_alert}{w_sig}"
 
-        # Monthly Stock Data (Column X)
         pml_ind = ("🟢" if pml > p2ml else "🔴") if (pml > 0 and p2ml > 0) else "⚠️"
         p2ml_ind = ("🟢" if p2ml > p3ml else "🔴") if (p2ml > 0 and p3ml > 0) else "⚠️"
         pml_txt = f"{pml:.2f}" if pml > 0 else "N/A"
@@ -418,52 +415,7 @@ def main():
     target_ws.batch_clear(["A8:AA3050"])
     target_ws.update(range_name="A8", values=stock_rows)
 
-    # નવી ટેબ: Day_Low_Recov (Day Low Rec Rs મુજબ Descending સોર્ટ)
-    try:
-        recov_ws = spreadsheet.worksheet(RECOV_TAB)
-    except gspread.exceptions.WorksheetNotFound:
-        recov_ws = spreadsheet.add_worksheet(title=RECOV_TAB, rows="3100", cols="18")
-
-    recov_headers = [[
-        "FNO", "Symbol", "LTP", "Vol", "% Change", "Change (Rs)",
-        "LTP Match Status", "5 Week High/Low/LTP Match",
-        "Day Low Rec Rs", "Day Volume (X)", "Day Low Rec / Low",
-        "Tra Value (Cr)", "Sector", "52W Low",
-        "Recovery % (Amount) [Low Price]", "5D High / Low Detail"
-    ]]
-
-    recov_rows = []
-    for r in stock_rows:
-        fno_t, sym_t, ltp_t, open_t, high_s, low_s = r[0], r[1], r[2], r[3], r[4], r[5]
-        chg_rs_t, chg_pct_t, day_vol_s, vol_avg_t = r[6], r[7], r[8], r[9]
-        day_low_rec_s, vol_x_t, vcp_txt, tr_val_cr, sec_t, low_rec_p, rec_52w_p = (
-            r[14], r[16], r[19], r[20], r[21], r[24], r[25]
-        )
-
-        # Low Price અને Day Low Rec Rs કાઢવા
-        low_val = float(day_low_rec_s.split("(L ")[1].replace(")", "")) if "(L " in day_low_rec_s else ltp_t
-        low_rec_rs = round(ltp_t - low_val, 2)
-
-        # 52W Low અને Recovery % (Amount) [Low Price]
-        low_52w_val, _, _, _, _ = master_map.get(sym_t, (0.0, 0.0, 0.0, 0.0, "OTHER"))
-        rec_52w_amt = round(ltp_t - low_52w_val, 2) if low_52w_val > 0 else 0.0
-        rec_52w_str = f"{rec_52w_p:.2f}% ({rec_52w_amt:.2f}) [{low_52w_val:.2f}]"
-
-        # Match Status અને Signal
-        is_watch = ("🚀 BUY" in vcp_txt or "🟢 STRONG ACCU" in vcp_txt)
-        match_status = "WATCH / NEAR" if is_watch else "CONS"
-        match_detail = "((BEST APPOC BUY))" if is_watch else "-"
-
-        # 5D High / Low Detail
-        detail_5d = f"{high_s} | {low_s}"
-
-        recov_rows.append([
-            fno_t, sym_t, ltp_t, day_vol_s, chg_pct_t, chg_rs_t,
-            match_status, match_detail, low_rec_rs, vol_x_t, day_low_rec_s,
-            tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
-        ])
-
-    # નવી ટેબ: Day_Low_Recov (Row 2 માં ભાવ+ફેરફાર, B5/B6 કંટ્રોલ, B7 હેડર, B8 થી ડેટા)
+    # નવી ટેબ: Day_Low_Recov
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -481,13 +433,33 @@ def main():
     if sort_col_num < 1 or sort_col_num > 13:
         sort_col_num = 10
 
-    # ઇન્ડેક્સ માટે Row 2 માં ફક્ત ભાવ અને રૂપિયાનો ફેરફાર (ટકા વગર)
-    recov_idx_vals = [ist_time]
-    for name, key in TOP_INDICES:
-        q_idx = all_quotes.get(key.replace("|", ":")) or {}
-        ltp_i = q_idx.get("last_price") or 0
-        diff_i = round(q_idx.get("net_change") or 0, 2)
-        recov_idx_vals.append(f"{ltp_i}\n{diff_i}")
+    # Index Quotes Helper (Nifty Future સહિત)
+    def get_idx_tuple(label, ikey, sym_fallback=""):
+        q_i = all_quotes.get(ikey.replace("|", ":")) or {}
+        if not q_i and sym_fallback:
+            q_i = all_quotes.get(f"NSE_FO:{sym_fallback}") or {}
+        if not q_i:
+            for k_resp, v_resp in all_quotes.items():
+                if ikey.split("|")[-1] in k_resp or (sym_fallback and sym_fallback in k_resp):
+                    q_i = v_resp
+                    break
+        ltp_i = q_i.get("last_price") or 0
+        diff_i = round(q_i.get("net_change") or 0, 2)
+        prev_c_i = ltp_i - diff_i
+        chg_i = round((diff_i / prev_c_i) * 100, 2) if prev_c_i > 0 else 0
+        return (label, ltp_i, diff_i, chg_i)
+
+    nifty_spot = get_idx_tuple("NIFTY", "NSE_INDEX|Nifty 50")
+    nifty_fut = get_idx_tuple("Nifty Future", nifty_fut_key, nifty_fut_sym)
+
+    other_idx = [get_idx_tuple(name, key) for name, key in TOP_INDICES if name != "NIFTY"]
+    pos_idx = sorted([x for x in other_idx if x[3] >= 0], key=lambda x: x[3], reverse=True)
+    neg_idx = sorted([x for x in other_idx if x[3] < 0], key=lambda x: x[3])
+    final_idx = [nifty_spot, nifty_fut] + pos_idx + neg_idx
+
+    recov_idx_names = ["Updated"] + [x[0] for x in final_idx]
+    recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in final_idx]
+    recov_idx_pcts = [""] + [f"({x[3]}%)" for x in final_idx]
 
     recov_headers = [[
         "FNO", "Symbol", "LTP", "Change (Rs)", "% Change",
@@ -517,71 +489,19 @@ def main():
         match_status = "WATCH / NEAR" if is_watch else "CONS"
         match_detail = "((BEST APPOC BUY))" if is_watch else "-"
         detail_5d = f"{high_s} | {low_s}"
-
         recov_rows.append([
-            fno_t, sym_t, ltp_t, chg_rs_t, chg_pct_t,
-            day_vol_s, vol_x_t, match_status,
-            match_detail, low_rec_rs,
-            day_low_rec_s, rec_52w_str, detail_5d
+        fno_t, sym_t, ltp_t, chg_rs_t, chg_pct_t,
+        day_vol_s, vol_x_t, match_status,
+        match_detail, low_rec_rs,
+        day_low_rec_s, rec_52w_str, detail_5d
         ])
-
-    # Row 1 (નામ), Row 2 (ભાવ+ફેરફાર) અને Row 3 (ટકાવારી) અપડેટ કરવી
-    recov_idx_vals = [ist_time]
-    recov_idx_pcts = [""]
-    # ઇન્ડેક્સ સોર્ટિંગ: પહેલા પ્લસ (વધેલા), પછી માઇનસ (વધુ ઘટેલા પહેલા)
-    idx_list = []
-    for name, key in TOP_INDICES:
-        q_idx = all_quotes.get(key.replace("|", ":")) or {}
-        ltp_i = q_idx.get("last_price") or 0
-        diff_i = round(q_idx.get("net_change") or 0, 2)
-        prev_close_i = ltp_i - diff_i
-        chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
-        idx_list.append((name, ltp_i, diff_i, chg_i))
-
-    pos_idx = sorted([x for x in idx_list if x[3] >= 0], key=lambda x: x[3], reverse=True)
-    neg_idx = sorted([x for x in idx_list if x[3] < 0], key=lambda x: x[3])
-    sorted_idx = pos_idx + neg_idx
-
-    recov_idx_names = ["Updated"] + [x[0] for x in sorted_idx]
-    recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in sorted_idx]
-    recov_idx_pcts = [""] + [f"({x[3]}%)" for x in sorted_idx]
-
-    recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-    # Helper function to get index quote
-    def get_idx_tuple(label, ikey):
-        q_i = all_quotes.get(ikey.replace("|", ":")) or {}
-        if not q_i:
-            for k_resp, v_resp in all_quotes.items():
-                if ikey.split("|")[-1] in k_resp:
-                    q_i = v_resp
-                    break
-        ltp_i = q_i.get("last_price") or 0
-        diff_i = round(q_i.get("net_change") or 0, 2)
-        prev_c_i = ltp_i - diff_i
-        chg_i = round((diff_i / prev_c_i) * 100, 2) if prev_c_i > 0 else 0
-        return (label, ltp_i, diff_i, chg_i)
-
-    # C = NIFTY, D = Nifty Future ફિક્સ
-    nifty_spot = get_idx_tuple("NIFTY", "NSE_INDEX|Nifty 50")
-    nifty_fut = get_idx_tuple("Nifty Future", nifty_fut_key)
-
-    # બાકીના 13 ઇન્ડેક્સ Up/Down મુજબ સોર્ટ કરવા
-    other_idx = [get_idx_tuple(name, key) for name, key in TOP_INDICES if name != "NIFTY"]
-    pos_idx = sorted([x for x in other_idx if x[3] >= 0], key=lambda x: x[3], reverse=True)
-    neg_idx = sorted([x for x in other_idx if x[3] < 0], key=lambda x: x[3])
-    final_idx = [nifty_spot, nifty_fut] + pos_idx + neg_idx
-
-    recov_idx_names = ["Updated"] + [x[0] for x in final_idx]
-    recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in final_idx]
-    recov_idx_pcts = [""] + [f"({x[3]}%)" for x in final_idx]
-
-    recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-    recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
-
-
-    recov_ws.update(range_name="Z8", values=recov_rows)
-
-    smart_sort_formula = (
+        recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
+        recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
+        recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
+        recov_ws.update(range_name="B6", values=[[sort_col_num]])
+        recov_ws.update(range_name="B7:N7", values=recov_headers)
+        recov_ws.update(range_name="Z8", values=recov_rows)
+        smart_sort_formula = (
         '=LET(b6_val, IFERROR(VALUE(TRIM(B6)), 10), '
         'raw, FILTER(Z8:AL3050, AA8:AA3050<>""), '
         'd, IF(b6_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
@@ -592,21 +512,17 @@ def main():
         'IF(b6_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
         'SORT(d, b6_val, FALSE)))))), '
         'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
-    )
-    recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
-
-    # ફોન્ટ સાઇઝ 8 અને હેડર/કોલમ કલર ફોર્મેટિંગ
-    recov_ws.format("B1:P140", {"textFormat": {"fontSize": 8}})
-    recov_ws.format("B7:N7", {
+        )
+        recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
+        recov_ws.format("B1:Q140", {"textFormat": {"fontSize": 8}})
+        recov_ws.format("B7:N7", {
         "backgroundColor": {"red": 0.85, "green": 0.92, "blue": 0.98},
         "textFormat": {"fontSize": 8, "bold": True}
-    })
-    recov_ws.format("K8:K132", {
+        })
+        recov_ws.format("K8:K132", {
         "backgroundColor": {"red": 1.0, "green": 0.96, "blue": 0.80},
         "textFormat": {"fontSize": 8, "bold": True}
-    })
-    print(f"Updated Day_Low_Recov with Sorted Indices & Formatting!")
-
-if __name__ == "__main__":
+        })
+        print(f"Updated Dashboard & Day_Low_Recov ({len(recov_rows)} stocks > 500)!")
+if name == "main":
     main()
-
