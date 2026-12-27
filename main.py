@@ -332,7 +332,7 @@ def main():
         low_52w, avg_vol_20d, prev_high, prev_low, sector = master_map.get(sym, (0.0, 0.0, 0.0, 0.0, "OTHER"))
         vol_avg = round(avg_vol_20d)
         traded_vol_crs = round((vol_avg * ltp) / 10000000, 2)
-        vol_x = round(vol_avg / vol, 2) if vol > 0 else 0
+        vol_x = round(vol / vol_avg, 2) if vol_avg > 0 else 0
         rec_52w_pct = round(((ltp - low_52w) / low_52w) * 100, 2) if low_52w > 0 else 0
         open_status = "-"
         if low_p > 0 and abs(open_p - low_p) / low_p <= 0.001:
@@ -508,12 +508,13 @@ def main():
         'd, IF(b6_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
         's_d, IF(b6_val=1, SORT(d, 5, FALSE), '
         'IF(b6_val=6, SORT(d, MAP(CHOOSECOLS(d,6), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
-        'IF(b6_val=7, LET(vc, CHOOSECOLS(d,7), sc, MAP(CHOOSECOLS(d,6), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
+        'IF(b6_val=7, SORT(d, 7, FALSE), '
         'IF(b6_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
         'IF(b6_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
         'SORT(d, b6_val, FALSE)))))), '
         'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
     )
+
     recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
 
     recov_ws.format("B1:Q140", {"textFormat": {"fontSize": 8}})
