@@ -459,6 +459,7 @@ def main():
         ])
 
     # નવી ટેબ: Day_Low_Recov (તમારી જૂની શીટ જેવું સ્માર્ટ B5 ડાયનેમિક સોર્ટિંગ)
+    # નવી ટેબ: Day_Low_Recov (13 કોલમ, LTP > 500 અને ટોપ 125 સ્ટોક્સ)
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -469,25 +470,30 @@ def main():
 
     try:
         b5_val = recov_ws.acell("B5").value
-        sort_col_num = int(b5_val) if b5_val and str(b5_val).strip().isdigit() else 9
+        sort_col_num = int(b5_val) if b5_val and str(b5_val).strip().isdigit() else 10
     except Exception:
-        sort_col_num = 9
+        sort_col_num = 10
+
+    if sort_col_num < 1 or sort_col_num > 13:
+        sort_col_num = 10
 
     recov_headers = [[
-        "FNO", "Symbol", "LTP", "Vol", "% Change", "Change (Rs)",
-        "LTP Match Status", "5 Week High/Low/LTP Match",
-        "Day Low Rec Rs", "Day Volume (X)", "Day Low Rec / Low",
-        "Tra Value (Cr)", "Sector", "52W Low",
-        "Recovery % (Amount) [Low Price]", "5D High / Low Detail"
+        "FNO", "Symbol", "LTP", "Change (Rs)", "% Change",
+        "Vol", "Day Volume (X)", "LTP Match Status",
+        "5 Week High/Low/LTP Match", "Day Low Rec Rs",
+        "Day Low Rec / Low", "Recovery % (Amount) [Low Price]",
+        "5D High / Low Detail"
     ]]
 
     recov_rows = []
     for r in stock_rows:
         fno_t, sym_t, ltp_t, open_t, high_s, low_s = r[0], r[1], r[2], r[3], r[4], r[5]
-        chg_rs_t, chg_pct_t, day_vol_s, vol_avg_t = r[6], r[7], r[8], r[9]
-        day_low_rec_s, vol_x_t, vcp_txt, tr_val_cr, sec_t, low_rec_p, rec_52w_p = (
-            r[14], r[16], r[19], r[20], r[21], r[24], r[25]
-        )
+        # ફક્ત Rs. > 500 વાળા સ્ટોક્સ જ લેવા
+        if ltp_t <= 500:
+            continue
+
+        chg_rs_t, chg_pct_t, day_vol_s = r[6], r[7], r[8]
+        day_low_rec_s, vol_x_t, vcp_txt, rec_52w_p = r[14], r[16], r[19], r[25]
 
         low_val = float(day_low_rec_s.split("(L ")[1].replace(")", "")) if "(L " in day_low_rec_s else ltp_t
         low_rec_rs = round(ltp_t - low_val, 2)
@@ -502,36 +508,34 @@ def main():
         detail_5d = f"{high_s} | {low_s}"
 
         recov_rows.append([
-            fno_t, sym_t, ltp_t, day_vol_s, chg_pct_t, chg_rs_t,
-            match_status, match_detail, low_rec_rs, vol_x_t, day_low_rec_s,
-            tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
+            fno_t, sym_t, ltp_t, chg_rs_t, chg_pct_t,
+            day_vol_s, vol_x_t, match_status,
+            match_detail, low_rec_rs,
+            day_low_rec_s, rec_52w_str, detail_5d
         ])
 
     recov_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
-    recov_ws.update(range_name="A4", values=[["=INDEX(A6:P6, 1, B5)"]], value_input_option="USER_ENTERED")
+    recov_ws.update(range_name="A4", values=[["=INDEX(A6:M6, 1, B5)"]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B5", values=[[sort_col_num]])
-    recov_ws.update(range_name="A6:P6", values=recov_headers)
+    recov_ws.update(range_name="A6:Q6", values=[recov_headers[0] + ["", "", "", ""]])
 
-    # જૂનો A7:P3050 ડેટા સાફ કરીને Z7:AO3050 માં Raw ડેટા મૂકવો જેથી A7 ફોર્મ્યુલા #REF! ન આપે
-    recov_ws.batch_clear(["A7:P3050", "Z7:AP3050"])
+    recov_ws.batch_clear(["A7:Q3050", "Z7:AQ3050"])
     recov_ws.update(range_name="Z7", values=recov_rows)
 
     smart_sort_formula = (
-        '=LET(b5_val, IFERROR(VALUE(TRIM(B5)), 9), '
-        'raw, FILTER(Z7:AO3050, AA7:AA3050<>""), '
+        '=LET(b5_val, IFERROR(VALUE(TRIM(B5)), 10), '
+        'raw, FILTER(Z7:AL3050, AA7:AA3050<>""), '
         'd, IF(b5_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
-        'IF(b5_val=1, SORT(d, 5, FALSE), '
-        'IF(b5_val=4, SORT(d, MAP(CHOOSECOLS(d,4), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
-        'IF(b5_val=10, LET(vc, CHOOSECOLS(d,10), sc, MAP(CHOOSECOLS(d,4), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
+        's_d, IF(b5_val=1, SORT(d, 5, FALSE), '
+        'IF(b5_val=6, SORT(d, MAP(CHOOSECOLS(d,6), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
+        'IF(b5_val=7, LET(vc, CHOOSECOLS(d,7), sc, MAP(CHOOSECOLS(d,6), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
         'IF(b5_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
-        'IF(b5_val=13, LET(s_col, CHOOSECOLS(d,13), SORT(d, MAP(s_col, LAMBDA(s, COUNTIF(s_col, s))), FALSE)), '
-        'IF(b5_val=15, SORT(d, MAP(CHOOSECOLS(d,15), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
-        'SORT(d, b5_val, FALSE))))))))'
+        'IF(b5_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
+        'SORT(d, b5_val, FALSE)))))), '
+        'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
     )
     recov_ws.update(range_name="A7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
-    print(f"Updated Day_Low_Recov with Smart Live Formula ({len(recov_rows)} stocks)!")
+    print(f"Updated Day_Low_Recov with 13 columns, LTP > 500 & top 125 stocks!")
 
 if __name__ == "__main__":
     main()
-
-
