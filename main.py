@@ -458,20 +458,16 @@ def main():
             tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
         ])
 
-    # નવી ટેબ: Day_Low_Recov (B5 સેલ મુજબ ડાયનેમિક સોર્ટિંગ સાથે)
+    # નવી ટેબ: Day_Low_Recov (તમારી જૂની શીટ જેવું સ્માર્ટ B5 ડાયનેમિક સોર્ટિંગ)
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
         recov_ws = spreadsheet.add_worksheet(title=RECOV_TAB, rows="3100", cols="18")
 
-    # B5 સેલમાંથી સોર્ટ કોલમ નંબર વાંચવો (ડિફોલ્ટ 9 = Day Low Rec Rs)
     try:
         b5_val = recov_ws.acell("B5").value
         sort_col_num = int(b5_val) if b5_val and str(b5_val).strip().isdigit() else 9
     except Exception:
-        sort_col_num = 9
-
-    if sort_col_num < 1 or sort_col_num > 16:
         sort_col_num = 9
 
     recov_headers = [[
@@ -508,21 +504,28 @@ def main():
             tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
         ])
 
-    # ડેટાને Z7:AO3050 (બાજુના હેલ્પર એરિયા) માં મૂકીને A7 માં લાઇવ SORT ફોર્મ્યુલા મૂકવી
     recov_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     recov_ws.update(range_name="A4", values=[["=INDEX(A6:P6, 1, B5)"]], value_input_option="USER_ENTERED")
-    if not b5_val:
-        recov_ws.update(range_name="B5", values=[[9]])
+    recov_ws.update(range_name="B5", values=[[sort_col_num]])
     recov_ws.update(range_name="A6:P6", values=recov_headers)
 
-    # Raw ડેટા Z7 થી AO સુધી લખવો (0 API/Formula load)
+    # Z7:AO3050 માં Raw ડેટા સેવ કરવો (A7:P3050 ને batch_clear નથી કરવાનું જેથી ફોર્મ્યુલા સલામત રહે!)
     recov_ws.batch_clear(["Z7:AP3050"])
     recov_ws.update(range_name="Z7", values=recov_rows)
 
-    # A7 સેલમાં માત્ર ૧ લાઇવ SORT ફોર્મ્યુલા (B5 બદલતા જ તરત સોર્ટ થશે!)
-    live_sort_formula = '=SORT(Z7:AO3050, B5, FALSE)'
-    recov_ws.update(range_name="A7", values=[[live_sort_formula]], value_input_option="USER_ENTERED")
-    print(f"Updated Day_Low_Recov with instant live sorting ({len(recov_rows)} stocks)!")
+    smart_sort_formula = (
+        '=LET(b5_val, IFERROR(VALUE(TRIM(B5)), 9), '
+        'raw, FILTER(Z7:AO3050, AA7:AA3050<>""), '
+        'd, IF(b5_val=1, FILTER(raw, Z7:Z3050="FNO"), raw), '
+        'IF(b5_val=4, SORT(d, MAP(CHOOSECOLS(d,4), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "[0-9,]+")), 0))), FALSE), '
+        'IF(b5_val=10, LET(vc, CHOOSECOLS(d,10), sc, MAP(CHOOSECOLS(d,4), LAMBDA(t, IF(REGEXMATCH(TO_TEXT(t),"🟢"),1,2))), SORT(d, sc, TRUE, vc, TRUE)), '
+        'IF(b5_val=11, SORT(d, MAP(CHOOSECOLS(d,11), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
+        'IF(b5_val=13, LET(s_col, CHOOSECOLS(d,13), SORT(d, MAP(s_col, LAMBDA(s, COUNTIF(s_col, s))), FALSE)), '
+        'IF(b5_val=15, SORT(d, MAP(CHOOSECOLS(d,15), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
+        'SORT(d, b5_val, FALSE)))))))'
+    )
+    recov_ws.update(range_name="A7", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
+    print(f"Updated Day_Low_Recov with Smart Live Formula ({len(recov_rows)} stocks)!")
 
 if __name__ == "__main__":
     main()
