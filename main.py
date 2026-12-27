@@ -523,17 +523,26 @@ def main():
     # Row 1 (નામ), Row 2 (ભાવ+ફેરફાર) અને Row 3 (ટકાવારી) અપડેટ કરવી
     recov_idx_vals = [ist_time]
     recov_idx_pcts = [""]
+    # ઇન્ડેક્સ સોર્ટિંગ: પહેલા પ્લસ (વધેલા), પછી માઇનસ (વધુ ઘટેલા પહેલા)
+    idx_list = []
     for name, key in TOP_INDICES:
         q_idx = all_quotes.get(key.replace("|", ":")) or {}
         ltp_i = q_idx.get("last_price") or 0
         diff_i = round(q_idx.get("net_change") or 0, 2)
         prev_close_i = ltp_i - diff_i
         chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
-        recov_idx_vals.append(f"{ltp_i}\n{diff_i}")
-        recov_idx_pcts.append(f"({chg_i}%)")
+        idx_list.append((name, ltp_i, diff_i, chg_i))
+
+    pos_idx = sorted([x for x in idx_list if x[3] >= 0], key=lambda x: x[3], reverse=True)
+    neg_idx = sorted([x for x in idx_list if x[3] < 0], key=lambda x: x[3])
+    sorted_idx = pos_idx + neg_idx
+
+    recov_idx_names = ["Updated"] + [x[0] for x in sorted_idx]
+    recov_idx_vals = [ist_time] + [f"{x[1]}\n{x[2]}" for x in sorted_idx]
+    recov_idx_pcts = [""] + [f"({x[3]}%)" for x in sorted_idx]
 
     recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-    recov_ws.update(range_name="B1:P3", values=[row1_titles, recov_idx_vals, recov_idx_pcts])
+    recov_ws.update(range_name="B1:P3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
     recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B6", values=[[sort_col_num]])
     recov_ws.update(range_name="B7:N7", values=recov_headers)
@@ -554,8 +563,18 @@ def main():
     )
     recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
 
+    # ફોન્ટ સાઇઝ 8 અને હેડર/કોલમ કલર ફોર્મેટિંગ
     recov_ws.format("B1:P140", {"textFormat": {"fontSize": 8}})
-    print(f"Updated Day_Low_Recov with B8 start & split Index rows!")
+    recov_ws.format("B7:N7", {
+        "backgroundColor": {"red": 0.85, "green": 0.92, "blue": 0.98},
+        "textFormat": {"fontSize": 8, "bold": True}
+    })
+    recov_ws.format("K8:K132", {
+        "backgroundColor": {"red": 1.0, "green": 0.96, "blue": 0.80},
+        "textFormat": {"fontSize": 8, "bold": True}
+    })
+    print(f"Updated Day_Low_Recov with Sorted Indices & Formatting!")
 
 if __name__ == "__main__":
     main()
+
