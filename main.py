@@ -347,8 +347,7 @@ def main():
             prev_high, prev_low, prev_close, vcp_text,
             day_low_rec_str, day_high_drop_str
         ])
-
-        if not stock_rows:
+    if not stock_rows:
         print("No live data received (Token expired or Market closed). Keeping old sheet data intact.")
         return
 
@@ -363,3 +362,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+       
