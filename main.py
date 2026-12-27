@@ -520,9 +520,20 @@ def main():
             day_low_rec_s, rec_52w_str, detail_5d
         ])
 
-    # Row 3 (ટકાવારી) ને અડ્યા વગર B1:P2 અને B5:N140 અપડેટ કરવું
+    # Row 1 (નામ), Row 2 (ભાવ+ફેરફાર) અને Row 3 (ટકાવારી) અપડેટ કરવી
+    recov_idx_vals = [ist_time]
+    recov_idx_pcts = [""]
+    for name, key in TOP_INDICES:
+        q_idx = all_quotes.get(key.replace("|", ":")) or {}
+        ltp_i = q_idx.get("last_price") or 0
+        diff_i = round(q_idx.get("net_change") or 0, 2)
+        prev_close_i = ltp_i - diff_i
+        chg_i = round((diff_i / prev_close_i) * 100, 2) if prev_close_i > 0 else 0
+        recov_idx_vals.append(f"{ltp_i}\n{diff_i}")
+        recov_idx_pcts.append(f"({chg_i}%)")
+
     recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-    recov_ws.update(range_name="B1:P2", values=[row1_titles, recov_idx_vals])
+    recov_ws.update(range_name="B1:P3", values=[row1_titles, recov_idx_vals, recov_idx_pcts])
     recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
     recov_ws.update(range_name="B6", values=[[sort_col_num]])
     recov_ws.update(range_name="B7:N7", values=recov_headers)
@@ -548,4 +559,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
