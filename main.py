@@ -211,11 +211,12 @@ def get_nse_instruments():
     nf_df = df[
         (df['segment'] == 'NSE_FO') &
         (df['instrument_type'].isin(['FUT', 'FUTIDX'])) &
-        (df['trading_symbol'].str.startswith('NIFTY')) &
-        (~df['trading_symbol'].str.startswith(('NIFTYNXT', 'NIFTYIT', 'NIFTYMID', 'NIFTYSML')))
+        (df['underlying_symbol'].isin(['NIFTY', 'NIFTY 50']))
     ].sort_values('expiry')
     nifty_fut_key = nf_df.iloc[0]['instrument_key'] if not nf_df.empty else "NSE_INDEX|Nifty 50"
     nifty_fut_sym = nf_df.iloc[0]['trading_symbol'] if not nf_df.empty else "NIFTY"
+    print(f"Selected Nifty Future: {nifty_fut_sym} ({nifty_fut_key})")
+
 
     return eq_df[['instrument_key', 'trading_symbol', 'FNO']].head(3000), nifty_fut_key, nifty_fut_sym
 
@@ -435,11 +436,9 @@ def main():
 
     def get_idx_tuple(label, ikey, sym_fallback=""):
         q_i = all_quotes.get(ikey.replace("|", ":")) or {}
-        if not q_i and sym_fallback:
-            q_i = all_quotes.get(f"NSE_FO:{sym_fallback}") or {}
         if not q_i:
-            for k_resp, v_resp in all_quotes.items():
-                if ikey.split("|")[-1] in k_resp or (sym_fallback and sym_fallback in k_resp):
+            for v_resp in all_quotes.values():
+                if v_resp.get("instrument_token") == ikey:
                     q_i = v_resp
                     break
         ltp_i = q_i.get("last_price") or 0
