@@ -17,6 +17,7 @@ NEW_SHEET_NAME = "Yogi_3000_Screener"
 DASHBOARD_TAB = "Dashboard"
 MASTER_TAB = "Master_Data"
 VCP_CACHE_TAB = "VCP_Cache"
+RECOV_TAB = "Day_Low_Recov"
 
 TEST_MODE = True
 TOP_INDICES = [
@@ -411,7 +412,60 @@ def main():
     target_ws.update(range_name="A7:Z7", values=headers_row7)
     target_ws.batch_clear(["A8:AA3050"])
     target_ws.update(range_name="A8", values=stock_rows)
-    print(f"Updated {len(stock_rows)} stocks with 52W LOW TO RECOVER column!")
+
+    # નવી ટેબ: Day_Low_Recov (Day Low Rec Rs મુજબ Descending સોર્ટ)
+    try:
+        recov_ws = spreadsheet.worksheet(RECOV_TAB)
+    except gspread.exceptions.WorksheetNotFound:
+        recov_ws = spreadsheet.add_worksheet(title=RECOV_TAB, rows="3100", cols="18")
+
+    recov_headers = [[
+        "FNO", "Symbol", "LTP", "Vol", "% Change", "Change (Rs)",
+        "LTP Match Status", "5 Week High/Low/LTP Match",
+        "Day Low Rec Rs", "Day Volume (X)", "Day Low Rec / Low",
+        "Tra Value (Cr)", "Sector", "52W Low",
+        "Recovery % (Amount) [Low Price]", "5D High / Low Detail"
+    ]]
+
+    recov_rows = []
+    for r in stock_rows:
+        fno_t, sym_t, ltp_t, open_t, high_s, low_s = r[0], r[1], r[2], r[3], r[4], r[5]
+        chg_rs_t, chg_pct_t, day_vol_s, vol_avg_t = r[6], r[7], r[8], r[9]
+        day_low_rec_s, vol_x_t, vcp_txt, tr_val_cr, sec_t, low_rec_p, rec_52w_p = (
+            r[14], r[16], r[19], r[20], r[21], r[24], r[25]
+        )
+
+        # Low Price અને Day Low Rec Rs કાઢવા
+        low_val = float(day_low_rec_s.split("(L ")[1].replace(")", "")) if "(L " in day_low_rec_s else ltp_t
+        low_rec_rs = round(ltp_t - low_val, 2)
+
+        # 52W Low અને Recovery % (Amount) [Low Price]
+        low_52w_val, _, _, _, _ = master_map.get(sym_t, (0.0, 0.0, 0.0, 0.0, "OTHER"))
+        rec_52w_amt = round(ltp_t - low_52w_val, 2) if low_52w_val > 0 else 0.0
+        rec_52w_str = f"{rec_52w_p:.2f}% ({rec_52w_amt:.2f}) [{low_52w_val:.2f}]"
+
+        # Match Status અને Signal
+        is_watch = ("🚀 BUY" in vcp_txt or "🟢 STRONG ACCU" in vcp_txt)
+        match_status = "WATCH / NEAR" if is_watch else "CONS"
+        match_detail = "((BEST APPOC BUY))" if is_watch else "-"
+
+        # 5D High / Low Detail
+        detail_5d = f"{high_s} | {low_s}"
+
+        recov_rows.append([
+            fno_t, sym_t, ltp_t, day_vol_s, chg_pct_t, chg_rs_t,
+            match_status, match_detail, low_rec_rs, vol_x_t, day_low_rec_s,
+            tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
+        ])
+
+    # Day Low Rec Rs (Index 8) મુજબ સૌથી વધુ ઉપરથી નીચે સોર્ટ
+    recov_rows.sort(key=lambda x: x[8], reverse=True)
+
+    recov_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
+    recov_ws.update(range_name="A6:P6", values=recov_headers)
+    recov_ws.batch_clear(["A7:Q3050"])
+    recov_ws.update(range_name="A7", values=recov_rows)
+    print(f"Updated Dashboard & Day_Low_Recov ({len(recov_rows)} stocks)!")
 
 if __name__ == "__main__":
     main()
