@@ -508,17 +508,22 @@ def main():
             tr_val_cr, sec_t, low_52w_val, rec_52w_str, detail_5d
         ])
 
-    # B5 માં લખેલા કોલમ નંબર મુજબ ડાયનેમિક સોર્ટિંગ
-    sort_idx = sort_col_num - 1
-    recov_rows.sort(key=lambda x: x[sort_idx] if isinstance(x[sort_idx], (int, float)) else 0, reverse=True)
-
+    # ડેટાને Z7:AO3050 (બાજુના હેલ્પર એરિયા) માં મૂકીને A7 માં લાઇવ SORT ફોર્મ્યુલા મૂકવી
     recov_ws.update(range_name="A1:O2", values=[row1_titles, row2_values])
     recov_ws.update(range_name="A4", values=[["=INDEX(A6:P6, 1, B5)"]], value_input_option="USER_ENTERED")
-    recov_ws.update(range_name="B5", values=[[sort_col_num]])
+    if not b5_val:
+        recov_ws.update(range_name="B5", values=[[9]])
     recov_ws.update(range_name="A6:P6", values=recov_headers)
-    recov_ws.batch_clear(["A7:Q3050"])
-    recov_ws.update(range_name="A7", values=recov_rows)
-    print(f"Updated Dashboard & Day_Low_Recov sorted by col {sort_col_num} ({len(recov_rows)} stocks)!")
+
+    # Raw ડેટા Z7 થી AO સુધી લખવો (0 API/Formula load)
+    recov_ws.batch_clear(["Z7:AP3050"])
+    recov_ws.update(range_name="Z7", values=recov_rows)
+
+    # A7 સેલમાં માત્ર ૧ લાઇવ SORT ફોર્મ્યુલા (B5 બદલતા જ તરત સોર્ટ થશે!)
+    live_sort_formula = '=SORT(Z7:AO3050, B5, FALSE)'
+    recov_ws.update(range_name="A7", values=[[live_sort_formula]], value_input_option="USER_ENTERED")
+    print(f"Updated Day_Low_Recov with instant live sorting ({len(recov_rows)} stocks)!")
 
 if __name__ == "__main__":
     main()
+
