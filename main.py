@@ -415,7 +415,6 @@ def main():
     target_ws.batch_clear(["A8:AA3050"])
     target_ws.update(range_name="A8", values=stock_rows)
 
-    # નવી ટેબ: Day_Low_Recov
     try:
         recov_ws = spreadsheet.worksheet(RECOV_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -433,7 +432,6 @@ def main():
     if sort_col_num < 1 or sort_col_num > 13:
         sort_col_num = 10
 
-    # Index Quotes Helper (Nifty Future સહિત)
     def get_idx_tuple(label, ikey, sym_fallback=""):
         q_i = all_quotes.get(ikey.replace("|", ":")) or {}
         if not q_i and sym_fallback:
@@ -474,34 +472,32 @@ def main():
         fno_t, sym_t, ltp_t, open_t, high_s, low_s = r[0], r[1], r[2], r[3], r[4], r[5]
         if ltp_t <= 500:
             continue
-
         chg_rs_t, chg_pct_t, day_vol_s = r[6], r[7], r[8]
         day_low_rec_s, vol_x_t, vcp_txt, rec_52w_p = r[14], r[16], r[19], r[25]
-
         low_val = float(day_low_rec_s.split("(L ")[1].replace(")", "")) if "(L " in day_low_rec_s else ltp_t
         low_rec_rs = round(ltp_t - low_val, 2)
-
         low_52w_val, _, _, _, _ = master_map.get(sym_t, (0.0, 0.0, 0.0, 0.0, "OTHER"))
         rec_52w_amt = round(ltp_t - low_52w_val, 2) if low_52w_val > 0 else 0.0
         rec_52w_str = f"{rec_52w_p:.2f}% ({rec_52w_amt:.2f}) [{low_52w_val:.2f}]"
-
         is_watch = ("🚀 BUY" in vcp_txt or "🟢 STRONG ACCU" in vcp_txt)
         match_status = "WATCH / NEAR" if is_watch else "CONS"
         match_detail = "((BEST APPOC BUY))" if is_watch else "-"
         detail_5d = f"{high_s} | {low_s}"
         recov_rows.append([
-        fno_t, sym_t, ltp_t, chg_rs_t, chg_pct_t,
-        day_vol_s, vol_x_t, match_status,
-        match_detail, low_rec_rs,
-        day_low_rec_s, rec_52w_str, detail_5d
+            fno_t, sym_t, ltp_t, chg_rs_t, chg_pct_t,
+            day_vol_s, vol_x_t, match_status,
+            match_detail, low_rec_rs,
+            day_low_rec_s, rec_52w_str, detail_5d
         ])
-        recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
-        recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
-        recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
-        recov_ws.update(range_name="B6", values=[[sort_col_num]])
-        recov_ws.update(range_name="B7:N7", values=recov_headers)
-        recov_ws.update(range_name="Z8", values=recov_rows)
-        smart_sort_formula = (
+
+    recov_ws.batch_clear(["B4:Q3050", "Z8:AQ3050"])
+    recov_ws.update(range_name="B1:Q3", values=[recov_idx_names, recov_idx_vals, recov_idx_pcts])
+    recov_ws.update(range_name="B5", values=[["=INDEX(B7:N7, 1, B6)"]], value_input_option="USER_ENTERED")
+    recov_ws.update(range_name="B6", values=[[sort_col_num]])
+    recov_ws.update(range_name="B7:N7", values=recov_headers)
+    recov_ws.update(range_name="Z8", values=recov_rows)
+
+    smart_sort_formula = (
         '=LET(b6_val, IFERROR(VALUE(TRIM(B6)), 10), '
         'raw, FILTER(Z8:AL3050, AA8:AA3050<>""), '
         'd, IF(b6_val=1, FILTER(raw, CHOOSECOLS(raw, 1)="FNO"), raw), '
@@ -512,17 +508,19 @@ def main():
         'IF(b6_val=12, SORT(d, MAP(CHOOSECOLS(d,12), LAMBDA(c, IFERROR(VALUE(REGEXEXTRACT(TO_TEXT(c), "^[0-9.-]+")), 0))), FALSE), '
         'SORT(d, b6_val, FALSE)))))), '
         'CHOOSEROWS(s_d, SEQUENCE(MIN(125, ROWS(s_d)))))'
-        )
-        recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
-        recov_ws.format("B1:Q140", {"textFormat": {"fontSize": 8}})
-        recov_ws.format("B7:N7", {
+    )
+    recov_ws.update(range_name="B8", values=[[smart_sort_formula]], value_input_option="USER_ENTERED")
+
+    recov_ws.format("B1:Q140", {"textFormat": {"fontSize": 8}})
+    recov_ws.format("B7:N7", {
         "backgroundColor": {"red": 0.85, "green": 0.92, "blue": 0.98},
         "textFormat": {"fontSize": 8, "bold": True}
-        })
-        recov_ws.format("K8:K132", {
+    })
+    recov_ws.format("K8:K132", {
         "backgroundColor": {"red": 1.0, "green": 0.96, "blue": 0.80},
         "textFormat": {"fontSize": 8, "bold": True}
-        })
-        print(f"Updated Dashboard & Day_Low_Recov ({len(recov_rows)} stocks > 500)!")
-if name == "main":
+    })
+    print(f"Updated Dashboard & Day_Low_Recov ({len(recov_rows)} stocks > 500)!")
+
+if __name__ == "__main__":
     main()
