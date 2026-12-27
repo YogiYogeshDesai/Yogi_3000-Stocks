@@ -270,7 +270,7 @@ def main():
         row1_titles.append(name)
         row2_values.append(f"{ltp_i}\n{diff_i} ({chg_i}%)")
 
-            headers_row7 = [[
+        headers_row7 = [[
         "FNO", "Symbol", "Price", "Open", "High", "Low",
         "Change in Rs", "Change %", "Volume", "Volume Avg.",
         "Prev High", "Prev Low", "Prev Close",
